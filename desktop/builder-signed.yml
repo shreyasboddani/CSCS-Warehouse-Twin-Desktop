@@ -1,0 +1,22 @@
+extends: desktop/builder.yml
+forceCodeSigning: true
+extraMetadata:
+  warehouseSignedUpdates: true
+publish:
+  provider: github
+  owner: shreyasboddani
+  repo: CSCS-Warehouse-Twin-Desktop
+  releaseType: release
+mac:
+  hardenedRuntime: true
+  notarize: true
+  target:
+    - dmg
+    - zip
+win:
+  signAndEditExecutable: true
+  target:
+    - nsis
+nsis:
+  oneClick: true
+  perMachine: false

@@ -15,7 +15,6 @@ artifactName: "CSCS-Warehouse-Twin-${version}-${os}-${arch}.${ext}"
 mac:
   icon: desktop/icon.png
   category: public.app-category.business
-  identity: "-"
   target:
     - dmg
 win:

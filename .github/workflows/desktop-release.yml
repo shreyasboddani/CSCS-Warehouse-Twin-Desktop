@@ -1,0 +1,203 @@
+name: Desktop release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warehouse-twin-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      channel: ${{ steps.plan.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Select version and signing channel
+        id: plan
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          channel=signed
+          for key in MAC_CSC_LINK MAC_CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "Release signing needs the $key secret." >> "$GITHUB_STEP_SUMMARY"
+              channel=preview
+            fi
+          done
+          version="$(node -e 'const [major, minor, patch] = require("./package.json").version.split(".").map(Number); console.log([major, minor, patch + Number(process.env.GITHUB_RUN_NUMBER)].join("."))')"
+          if [[ "$channel" == preview ]]; then version="$version-preview.1"; fi
+          printf 'version=%s\nchannel=%s\n' "$version" "$channel" >> "$GITHUB_OUTPUT"
+          echo "Desktop build $version ($channel)" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  package:
+    needs: [plan, verify]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: mac
+            arch: arm64
+            resources: release-desktop/mac-arm64/CSCS Warehouse Twin.app/Contents/Resources
+          - os: windows-2022
+            platform: win
+            arch: x64
+            resources: release-desktop/win-unpacked/resources
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+      RESOURCES_DIR: ${{ matrix.resources }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build current desktop interface and models
+        shell: bash
+        run: |
+          npm version "$VERSION" --no-git-tag-version
+          npm run build:desktop
+      - name: Package preview
+        if: env.CHANNEL == 'preview'
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx --no-install electron-builder --config desktop/builder-preview.yml --"$PLATFORM" --"$ARCH" --publish never
+      - name: Sign and notarize Mac package
+        if: env.CHANNEL == 'signed' && matrix.platform == 'mac'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          npx --no-install electron-builder --config desktop/builder-signed.yml --mac --arm64 --publish never
+          app="release-desktop/mac-arm64/CSCS Warehouse Twin.app"
+          codesign --verify --strict --deep "$app"
+          codesign --display --verbose=4 "$app" 2>&1 | grep -F "Authority=Developer ID Application:"
+          xcrun stapler validate "$app"
+          test -f release-desktop/latest-mac.yml
+      - name: Sign Windows installer
+        if: env.CHANNEL == 'signed' && matrix.platform == 'win'
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          npx --no-install electron-builder --config desktop/builder-signed.yml --win --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = @(Get-ChildItem -Path release-desktop -Filter *.exe -File)
+          if ($installer.Count -ne 1 -or (Get-AuthenticodeSignature $installer[0].FullName).Status -ne "Valid") {
+            throw "Expected a valid Authenticode signature on the Windows installer."
+          }
+          if (!(Test-Path release-desktop/latest.yml)) { throw "Missing Windows updater metadata." }
+      - name: Verify packaged app and models
+        shell: bash
+        run: node desktop/verify-package.mjs "$RESOURCES_DIR" "$VERSION" "$CHANNEL" "$PLATFORM"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: |
+            release-desktop/*.dmg
+            release-desktop/*.exe
+            release-desktop/*.zip
+            release-desktop/*.blockmap
+            release-desktop/latest*.yml
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: packages
+          merge-multiple: true
+      - name: Publish both platforms together
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+        run: |
+          latest_main="$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)"
+          if [[ "$latest_main" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit superseded this build." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          shopt -s nullglob
+          mac_downloads=(packages/*.dmg)
+          windows_downloads=(packages/*.exe)
+          [[ "${#mac_downloads[@]}" == 1 && "${#windows_downloads[@]}" == 1 ]]
+          options=(--latest)
+          if [[ "$CHANNEL" == signed ]]; then
+            [[ -f packages/latest.yml && -f packages/latest-mac.yml ]]
+            notes="Signed desktop build. Installed signed copies check for updates automatically and apply them when the app quits."
+          else
+            options=(--prerelease --latest=false)
+            notes="Desktop preview with automatic update checks. This build opens the download page to install a newer version until publisher signing is configured."
+          fi
+
+          gh release create "$tag" packages/* --target "$GITHUB_SHA" "${options[@]}" \
+            --title "CSCS Warehouse Twin Desktop $VERSION" \
+            --notes "$notes
+
+          Includes the warehouse interface, Item Master and inventory import, Blender models, and Cycles rendering support.
+
+          Source commit $GITHUB_SHA."

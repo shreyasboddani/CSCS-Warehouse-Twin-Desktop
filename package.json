@@ -17,20 +17,23 @@
     "smoke:production": "node scripts/smoke-production.mjs",
     "build:desktop": "npm run build && node desktop/build.mjs",
     "desktop": "npm run build:desktop && electron .",
-    "package:mac": "npm run build:desktop && electron-builder --config desktop/builder.yml --mac",
-    "package:win": "npm run build:desktop && electron-builder --config desktop/builder.yml --win --x64"
+    "package:mac": "npm run build:desktop && electron-builder --config desktop/builder-preview.yml --mac --publish never",
+    "package:win": "npm run build:desktop && electron-builder --config desktop/builder-preview.yml --win --x64 --publish never"
   },
   "dependencies": {
+    "electron-updater": "6.8.12",
     "pg": "^8.23.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.7",
+    "semver": "7.8.6",
     "three": "^0.186.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "@types/node": "^24.13.3",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.2.18",

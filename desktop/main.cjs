@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, Menu, shell, utilityProcess } = require("ele
 const { randomBytes } = require("node:crypto");
 const { join } = require("node:path");
 const { renderWarehouse } = require("./render.cjs");
+const { createUpdates } = require("./updates.cjs");
 
 let window;
 let worker;
@@ -83,6 +84,7 @@ else {
     window.focus();
   });
   app.whenReady().then(async () => {
+    const updates = createUpdates(() => window);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
       { label: "Workspace", submenu: [
@@ -90,10 +92,11 @@ else {
         { label: "Show Local Data Folder", click: () => void shell.openPath(app.getPath("userData")) },
         { type: "separator" }, { role: "close" },
       ] },
-      { role: "editMenu" }, { role: "windowMenu" },
+      updates.menu, { role: "editMenu" }, { role: "windowMenu" },
     ]));
     await startWorkspace();
     await openWindow();
+    updates.start();
   }).catch((error) => {
     dialog.showErrorBox("Warehouse Twin could not start", error.message);
     app.quit();

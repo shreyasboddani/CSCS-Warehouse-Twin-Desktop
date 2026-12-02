@@ -4,10 +4,25 @@ Warehouse layout and operations workspace with an interactive Three.js facility 
 
 ## Desktop edition
 
-- **Mac (Apple silicon)** — Open the DMG and drag Warehouse Twin into Applications. This local build is ad-hoc signed and has not been notarized.
-- **Windows (x64)** — Open the portable EXE. It includes the runtime and requires no hosting account or Node.js installation. This build is unsigned.
+- **Mac (Apple silicon)** — Open the DMG and drag Warehouse Twin into Applications. Preview builds are ad-hoc signed and have not been notarized.
+- **Windows (x64)** — Run the installer. It includes the runtime and requires no hosting account or Node.js installation. Preview installers are unsigned.
 - Create a local workspace or open the labeled example. Desktop accounts and records are separate from any hosted account. Use **Workspace → Show Local Data Folder** to locate your local SQLite database.
-- For development, use Node.js 24 and run `npm ci` followed by `npm run desktop`. Build release files with `npm run package:mac` or `npm run package:win`. Use **Export 3D model for Blender (.glb)** and then **Workspace → Render a GLB in Blender** to create a ray-traced PNG from that export. This render command uses your local Blender installation (4.5 or later). Interactive graphics use Three.js, including a Studio quality mode and Blender-modeled cartons and forklifts.
+- For development, use Node.js 24 and run `npm ci` followed by `npm run desktop`. Build preview packages with `npm run package:mac` or `npm run package:win`. Use **Export 3D model for Blender (.glb)** and then **Workspace → Render a GLB in Blender** to create a ray-traced PNG from that export. This render command uses your local Blender installation (4.5 or later).
+
+## Desktop updates
+
+Every push to `main` starts a desktop release workflow. It validates the source, packages Mac and Windows from the same commit, and checks that the packaged warehouse model and interface assets match the build before publishing either download. If a newer push supersedes a build, the workflow publishes the newer successful build. The original web deployment is separate.
+
+Install the latest build from [GitHub Releases](https://github.com/shreyasboddani/CSCS-Warehouse-Twin-Desktop/releases) once. Thereafter, **Updates → Check for Updates** checks immediately. The app also checks periodically in the background. Preview builds notify you when a compatible release is available and open its download page. Publisher-signed builds download stable updates automatically and install them when the app quits. This preserves your SQLite workspace and keeps updates from interrupting an editing session.
+
+### Enable signed releases
+
+Add the following repository Actions secrets using the publisher's signing credentials. Keep certificates and passwords out of the repository and app. When the secrets are configured, run **Desktop release** on `main` or push a change. The workflow verifies the platform signatures and publishes the update manifests together with both installers. Until all signing secrets are available, the same workflow publishes prereleases for manual installation.
+
+| Platform | Required Actions secrets |
+| --- | --- |
+| macOS | `MAC_CSC_LINK` with a base64-encoded Developer ID Application certificate and private key, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` |
+| Windows | `WIN_CSC_LINK` with a base64-encoded Authenticode certificate and private key suitable for CI, and `WIN_CSC_KEY_PASSWORD` |
 
 ## Import inventory and Item Master
 

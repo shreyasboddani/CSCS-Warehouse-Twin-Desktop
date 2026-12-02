@@ -1,0 +1,10 @@
+extends: desktop/builder.yml
+mac:
+  identity: "-"
+  notarize: false
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: true
+  perMachine: false
