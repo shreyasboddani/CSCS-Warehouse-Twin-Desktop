@@ -44,7 +44,7 @@ import {
   zones,
   kinds,
   allowedStatuses,
-  exampleWarehouse,
+  showcaseWarehouse,
 } from "./domain/warehouse";
 import type {
   Warehouse,
@@ -147,11 +147,6 @@ function Shell() {
           </NavLink>
         </nav>
         <div className="sidebar-bottom">
-          <div className="product-note">
-            <span className="dot" />
-            Your operation, in perspective.
-            <p>From the dock to the last storage bin.</p>
-          </div>
           <button
             className="profile"
             disabled={loggingOut}
@@ -696,6 +691,7 @@ function Builder() {
       <DesignEditor
         config={config}
         records={existing?.records || []}
+        itemMaster={existing?.itemMaster}
         draftStatus={draftStatus}
         draftContext={draftContext}
         onSaveDraft={saveDraft}
@@ -750,6 +746,7 @@ function Builder() {
           <SceneView
             config={config}
             records={existing?.records || []}
+            itemMaster={existing?.itemMaster}
             designPreview
             mode={builderMode}
             onModeChange={setBuilderMode}
@@ -1131,6 +1128,8 @@ function Builder() {
           </div>
           <SceneView
             config={config}
+            records={existing?.records}
+            itemMaster={existing?.itemMaster}
             designPreview
             mode={builderMode}
             onModeChange={setBuilderMode}
@@ -1591,7 +1590,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
   const { id } = useParams(),
     [warehouse, setWarehouse] = useState<Warehouse | null>(() => {
       if (!preview) return null;
-      const seed = exampleWarehouse();
+      const seed = showcaseWarehouse();
       return {
         id: "preview",
         ...seed,
@@ -1604,6 +1603,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
     [error, setError] = useState("");
   const [zone, setZone] = useState<Zone | "all">("all"),
     [selected, setSelected] = useState(""),
+    [aisleView, setAisleView] = useState(preview),
     [mode, setMode] = useState<ViewMode>("orbit"),
     [query, setQuery] = useState(""),
     [editor, setEditor] = useState<{
@@ -1693,6 +1693,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
     pageCount - 1,
   );
   function visit(next: Zone | "all") {
+    setAisleView(false);
     setZone(next);
     setSelected("");
     setQuery("");
@@ -1752,7 +1753,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
       <header className="twin-header">
         <div>
           <Link className="back-link" to={preview ? "/" : "/app"}>
-            ← {preview ? "Back to website" : "Warehouses"}
+            ← {preview ? "Home" : "Warehouses"}
           </Link>
           <h1>{warehouse.config.name}</h1>
           <p>
@@ -1821,13 +1822,12 @@ function Twin({ preview = false }: { preview?: boolean }) {
           <Icon name="grid" />
           Overview
         </button>
-        {zones.map((z, i) => (
+        {zones.map((z) => (
           <button
             key={z.id}
             className={zone === z.id ? "active" : ""}
             onClick={() => visit(z.id)}
           >
-            <span className="zone-number">0{i + 1}</span>
             {z.name}
             <span className="zone-count">
               {zoneCounts.get(z.id) || 0}
@@ -1835,21 +1835,28 @@ function Twin({ preview = false }: { preview?: boolean }) {
           </button>
         ))}
       </nav>
-      {!preview && (
-        <AutomationPanel warehouse={warehouse} onChange={setWarehouse} />
-      )}
       <div className={"twin-layout" + (expanded ? " twin-layout-expanded" : "")}>
         <section className="viewport" id="warehouse-viewport">
           <div className="viewport-controls">
-            <div className="segmented">
+            <div className="segmented" role="group" aria-label="Camera view">
+              <button className={aisleView && !selected ? "active" : ""} aria-pressed={aisleView && !selected}
+                onClick={() => {
+                  setSelected(""); setZone("all"); setMode("orbit"); setAisleView(true); setTour(false);
+                }}>
+                Aisle view
+              </button>
               {(["orbit", "plan", "walk"] as ViewMode[]).map((m) => (
                 <button
                   key={m}
-                  className={mode === m ? "active" : ""}
-                  onClick={() => setMode(m)}
+                  className={mode === m && (!aisleView || !!selected) ? "active" : ""}
+                  aria-pressed={mode === m && (!aisleView || !!selected)}
+                  onClick={() => {
+                    if (m === "orbit" && aisleView) setSelected("");
+                    setAisleView(false); setMode(m);
+                  }}
                 >
                   {m === "orbit"
-                    ? "3D view"
+                    ? "Overview"
                     : m === "plan"
                       ? "Top view"
                       : "Walk"}
@@ -1881,7 +1888,8 @@ function Twin({ preview = false }: { preview?: boolean }) {
             records={warehouse.records}
             itemMaster={warehouse.itemMaster}
             selected={selected}
-            focus={zone === "all" ? undefined : zone}
+            focus={aisleView ? "aisle-view" : zone === "all" ? undefined : zone}
+            initialQuality={preview && isDesktop ? "studio" : "auto"}
             mode={mode}
             onSelect={setSelected}
             onModeChange={setMode}
@@ -1952,13 +1960,13 @@ function Twin({ preview = false }: { preview?: boolean }) {
         <aside className="inspector">
           <div className="inspector-heading">
             <span className="eyebrow">
-              {location ? "LOCATION INSPECTOR" : "YOUR WAREHOUSE"}
+              {location ? "LOCATION INSPECTOR" : "STORAGE MAP"}
             </span>
-            <h2>{location?.code || "Every detail has a place."}</h2>
+            <h2>{location?.code || "Warehouse overview"}</h2>
             <p>
               {location
                 ? location.label
-                : "Choose an area or select a location to see the operational records behind it."}
+                : "Select a bin in 3D or search the location directory to see its inventory."}
             </p>
           </div>
           {location ? (
@@ -2179,6 +2187,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
         onEdit={preview ? undefined : (r) => { const location = locationById.get(r.locationId); if (location) setEditor({ location, record: r }); }}
         onAdd={preview ? undefined : () => { const location = layout.locations.find((l) => l.zone === "storage"); if (location) setEditor({ location }); }}
       />
+      {!preview && <AutomationPanel warehouse={warehouse} onChange={setWarehouse} />}
       <OperationsOverview
         summary={summary}
         onSelect={(id) => {
@@ -2363,6 +2372,9 @@ function Twin({ preview = false }: { preview?: boolean }) {
           >
             {exporting ? "Preparing model…" : "Export 3D model for Blender (.glb) ↓"}
           </button>
+          <a className="text-button model-credit" href="/models/warehouse-details.glb" download="warehouse-studio-models.glb">
+            Download Blender model kit (.glb) ↓
+          </a>
           <span>
             {tab === "locations"
               ? visibleLocations.length

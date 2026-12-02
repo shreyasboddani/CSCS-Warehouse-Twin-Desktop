@@ -967,3 +967,33 @@ export function exampleWarehouse(): {
   ];
   return { config, records, itemMaster };
 }
+
+/** A fuller fictional inventory snapshot for the desktop demonstration. */
+export function showcaseWarehouse() {
+  const demo = exampleWarehouse();
+  const occupied = new Set(demo.records.map((record) => record.locationId));
+  const showcase = generateLayout(demo.config).locations.filter((location) =>
+    location.zone === "storage" && (location.aisle ?? 0) <= 3 &&
+    !occupied.has(location.id) && ((location.bay ?? 0) + (location.bin ?? 0) +
+      (location.level ?? 0) + (location.side === "L" ? 1 : 0)) % 4 !== 0);
+  demo.records.push(...showcase.map((location, index): OperationalRecord => {
+    const item = demo.itemMaster[index % demo.itemMaster.length];
+    return {
+      id: "EX-SHELF-" + pad(index + 1),
+      kind: "Inventory",
+      label: item.name,
+      status: index % 19 === 0 ? "On hold" : "In storage",
+      locationId: location.id,
+      sku: item.sku,
+      quantity: [4, 8, 6, 10, 3, 12][index % 6],
+      unit: item.unit,
+      batch: "DEMO-" + pad(index % 12 + 1),
+      reference: "",
+      destination: "",
+      scheduledAt: "",
+      notes: "",
+      source: "Example",
+    };
+  }));
+  return demo;
+}

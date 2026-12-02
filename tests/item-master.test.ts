@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { importCsv, importItemMaster, itemMasterSample } from "../src/domain/csv.ts";
 import { indexItemMaster, itemKey, isPhysicalStock } from "../src/domain/itemMaster.ts";
 import { packCartons, storageBinSize } from "../src/domain/cartons.ts";
-import { defaultConfig } from "../src/domain/warehouse.ts";
+import { defaultConfig, generateLayout, showcaseWarehouse, validateRecordSet } from "../src/domain/warehouse.ts";
 
 test("Item Master joins the exact SKU and stock unit, even at a mapped address", () => {
   const master = importItemMaster(itemMasterSample);
@@ -40,4 +40,15 @@ test("cartons preserve dimensions and bounds while excess or unknown stock remai
   }
   const oversized = packCartons([{ item: { ...item, height: 2 }, quantity: 4 }], size);
   assert.deepEqual(oversized, { cartons: [], unrepresented: 4 });
+});
+
+test("the Studio example has valid dimensioned inventory and selectable empty locations", () => {
+  const sample = showcaseWarehouse();
+  const layout = generateLayout(sample.config);
+  const items = indexItemMaster(sample.itemMaster);
+  const stock = sample.records.filter((record) => record.kind === "Inventory");
+  assert.equal(validateRecordSet(sample.records, sample.config), null);
+  assert.ok(stock.length > 120 && stock.length < layout.capacity);
+  assert.ok(stock.every((record) => record.source === "Example" && items.has(itemKey(record.sku, record.unit))));
+  assert.notEqual(stock.find((record) => record.id.startsWith("EX-SHELF"))?.batch, undefined);
 });

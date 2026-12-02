@@ -20,7 +20,7 @@ export function instanceStatic(root: T.Group, exclude: Set<T.Object3D> = new Set
     if (skip) return;
     object.getWorldPosition(point);
     const key = [parent.uuid, object.geometry.uuid, object.material.uuid,
-      Math.floor(point.x / 32), Math.floor(point.z / 32), object.castShadow].join(":");
+      Math.floor(point.x / 32), Math.floor(point.z / 32), object.castShadow, !!object.userData.walkSurface].join(":");
     const batch = batches.get(key) || { parent, meshes: [], ids: [] };
     batch.meshes.push(object); batch.ids.push(id); batches.set(key, batch);
   });
@@ -35,6 +35,7 @@ export function instanceStatic(root: T.Group, exclude: Set<T.Object3D> = new Set
     });
     instance.name = "Shared industrial parts";
     instance.userData.instanceIds = ids;
+    instance.userData.walkSurface = meshes[0].userData.walkSurface === true;
     instance.castShadow = meshes[0].castShadow;
     instance.receiveShadow = true;
     instance.computeBoundingBox(); instance.computeBoundingSphere();

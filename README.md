@@ -24,6 +24,12 @@ Add the following repository Actions secrets using the publisher's signing crede
 | macOS | `MAC_CSC_LINK` with a base64-encoded Developer ID Application certificate and private key, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` |
 | Windows | `WIN_CSC_LINK` with a base64-encoded Authenticode certificate and private key suitable for CI, and `WIN_CSC_KEY_PASSWORD` |
 
+## Studio scene
+
+**Explore the example** opens directly inside a stocked aisle in Studio detail. The example uses labeled fictional inventory and includes empty locations to demonstrate inspection. Template and custom layouts use the same Blender-modeled rack parts, pallet, forklift, carton and high-bay fixtures. The geometry retains dimensions and orientation from the floor plan.
+
+Warehouse surfaces use 4K concrete color and normal maps, layered cladding with a separate precast base, clipped slab joints, and an HDR warehouse environment. Set Graphics to **Performance** for large scenes. The bundled model library can be downloaded from the workspace export controls and opened in Blender. See [asset credits](public/materials/ATTRIBUTION.md).
+
 ## Import inventory and Item Master
 
 1. Open a warehouse and map external address codes under **Map locations**. A mapped code resolves to its aisle, rack face, bay, level and bin.

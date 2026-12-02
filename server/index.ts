@@ -27,7 +27,7 @@ import {
   validateRecordSet,
   validateRecordChange,
   validateRecord,
-  exampleWarehouse,
+  showcaseWarehouse,
 } from "../src/domain/warehouse.js";
 import type { Warehouse, Activity } from "../src/domain/warehouse.js";
 import { importCsv, importItemMaster } from "../src/domain/csv.js";
@@ -579,7 +579,7 @@ export function createApplication(
             })
             .parse(await readBody(req));
           const seed = body.example
-            ? exampleWarehouse()
+            ? showcaseWarehouse()
             : { config: configSchema.parse(body.config), records: [], itemMaster: undefined };
           const layout = generateLayout(seed.config);
           if (layout.errors.length) throw new HttpError(422, layout.errors[0]);
@@ -949,6 +949,7 @@ export function createApplication(
         ".png": "image/png",
         ".jpg": "image/jpeg",
         ".glb": "model/gltf-binary",
+        ".hdr": "application/octet-stream",
         ".webp": "image/webp",
         ".ico": "image/x-icon",
         ".woff2": "font/woff2",
@@ -959,7 +960,7 @@ export function createApplication(
       );
       res.setHeader(
         "Content-Security-Policy",
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
       );
       res.setHeader(
         "Cache-Control",

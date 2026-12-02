@@ -76,25 +76,27 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   renderer.shadowMap.needsUpdate = true;
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.9;
+  renderer.toneMappingExposure = 0.98;
   host.appendChild(renderer.domElement);
   renderer.domElement.tabIndex = 0;
-  const pmrem = new T.PMREMGenerator(renderer),
-    room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room, 0.035);
+  const pmrem = new T.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const hdr = !efficient && !compact ? options.models?.environment : undefined;
+  const environment = hdr ? pmrem.fromEquirectangular(hdr) : pmrem.fromScene(room, 0.035);
   scene.environment = environment.texture;
-  scene.environmentIntensity = 0.5;
+  scene.environmentIntensity = hdr ? 0.53 : 0.45;
+  scene.environmentRotation.y = -Math.PI / 3;
   room.dispose();
   pmrem.dispose();
-  scene.add(new T.HemisphereLight("#eef7ff", "#8196ac", 0.8));
-  const sun = new T.DirectionalLight("#fff5e3", 2.1);
+  scene.add(new T.HemisphereLight("#dce6f2", "#6e6a62", 0.47));
+  const sun = new T.DirectionalLight("#fff1d9", 2.35);
   sun.position.set(
     -c.width * 0.45,
     Math.max(50, world.wallHeight + Math.max(c.width, c.depth)),
     c.depth * 0.45,
   );
   sun.castShadow = !compact;
-  sun.shadow.mapSize.set(studio ? 3072 : 2048, studio ? 3072 : 2048);
+  sun.shadow.mapSize.set(studio ? 4096 : 2048, studio ? 4096 : 2048);
   const extent = Math.max(c.width, c.depth) * 0.7;
   Object.assign(sun.shadow.camera, {
     left: -extent,
@@ -107,15 +109,21 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   sun.shadow.normalBias = 0.035;
   sun.shadow.bias = -0.0002;
   scene.add(sun);
-  const fill = new T.DirectionalLight("#8ebefa", 0.65);
+  const fill = new T.DirectionalLight("#b4cce4", 0.32);
   fill.position.set(25, 18, -25);
   scene.add(fill);
   for (const area of ["staging", "storage", "packing"] as const) {
     const [x, z] = world.layout.centers[area];
-    const light = new T.PointLight("#eef6ff", 30, 22, 2);
-    light.position.set(x, world.wallHeight - 1, z);
+    const light = new T.PointLight("#edf3fd", 92, 24, 2);
+    light.position.set(x, Math.min(world.wallHeight - 0.8, 6.2), z);
     scene.add(light);
   }
+  const aisleLights = Array.from({ length: efficient ? 0 : 3 }, (_, i) => {
+    const light = new T.PointLight(i === 0 ? "#ffe8c9" : "#d8e8ff", i === 0 ? 69 : 97, 17, 2);
+    light.visible = false;
+    scene.add(light);
+    return light;
+  });
   const size = Math.max(c.width, c.depth, world.wallHeight),
     camera = new T.PerspectiveCamera(42, 1, 0.1, Math.max(600, size * 10));
   camera.position.set(size * 0.77, size * 0.68, size * 0.78);
@@ -152,6 +160,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   const ray = new T.Raycaster(),
     pointer = new T.Vector2(),
     keys = new Set<string>();
+  let hasDrawn = false, insideAisle = false;
   let mode: ViewMode = "orbit",
     walkElevation = 0,
     navigationConfig = c,
@@ -206,15 +215,23 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       routeLine.visible = false;
     } else keys.delete(key);
   }
+  function updateShell() {
+    const inside = mode === "walk" || insideAisle;
+    world.ceiling.visible = inside || exterior;
+    world.setShell(inside || exterior);
+    scene.environmentIntensity = inside ? (hdr ? 0.42 : 0.37) : (hdr ? 0.53 : 0.45);
+    renderer.toneMappingExposure = inside ? 0.86 : 0.98;
+    renderer.shadowMap.needsUpdate = true;
+  }
+
   function focus(id?: string, nextMode: ViewMode = "orbit", floorId?: string) {
     wake();
     const previous = mode;
     mode = nextMode;
     controls.enabled = mode !== "walk" && !compact;
     keys.clear();
-    world.ceiling.visible = mode === "walk" || exterior;
-    world.setShell(mode === "walk" || exterior);
-    renderer.shadowMap.needsUpdate = true;
+    insideAisle = id === "aisle-view" && mode === "orbit";
+    updateShell();
     routeLine.visible = false;
     const location = id ? locations.get(id) : undefined;
     const zone = zones.find((z) => z.id === id);
@@ -314,7 +331,26 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
             point.y + distance * 0.7,
             point.z + distance * 0.8,
           );
-    if (location?.zone === "storage" && mode === "orbit") {
+    const entryRack = insideAisle ? world.layout.racks.find((rack) =>
+      rack.side === "L" && (!floorId || rack.floorId === floorId)) : undefined;
+    aisleLights.forEach((light) => { light.visible = !!entryRack; });
+    if (entryRack) {
+      const angle = (-(entryRack.rotation || 0) * Math.PI) / 180;
+      const aisle = entryRack.moduleId ? modules.get(entryRack.moduleId) : undefined;
+      const across = (aisle?.aisleWidth ?? c.aisleWidth) / 2 + 0.6;
+      const base = new T.Vector3(entryRack.x + Math.cos(angle) * across,
+        entryRack.y || 0, entryRack.z - Math.sin(angle) * across);
+      const forward = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+      const right = new T.Vector3(Math.cos(angle), 0, -Math.sin(angle));
+      to = base.clone().addScaledVector(forward, -entryRack.length / 2 - 0.1)
+        .addScaledVector(right, 0.55).add(new T.Vector3(0, 1.62, 0));
+      point.copy(base).addScaledVector(forward, entryRack.length * 0.38)
+        .add(new T.Vector3(0, 1.15, 0));
+      aisleLights.forEach((light, index) => {
+        light.position.copy(base).addScaledVector(forward, (index - 1) * entryRack.length / 3);
+        light.position.y += Math.min(world.wallHeight - 1, 5.15);
+      });
+    } else if (location?.zone === "storage" && mode === "orbit") {
       const angle = (-(module?.rotation || 0) * Math.PI) / 180;
       const across = (location.side === "L" ? 1 : -1) * ((module?.aisleWidth ?? c.aisleWidth) / 2 + 0.6);
       const along = 1.9;
@@ -329,7 +365,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     )
       to = new T.Vector3(point.x + 10, 12, point.z - 13);
     point.y += location?.zone === "storage" ? 0.25 : 0.4;
-    if (reduced) {
+    if (reduced || !hasDrawn) {
       camera.position.copy(to);
       controls.target.copy(point);
       controls.update();
@@ -487,6 +523,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   function draw() {
     if (composer) composer.render();
     else renderer.render(scene, camera);
+    hasDrawn = true;
   }
   function resize() {
     const w = host.clientWidth,
@@ -631,9 +668,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     setExterior: (value: boolean) => {
       wake();
       exterior = value;
-      world.ceiling.visible = mode === "walk" || exterior;
-      world.setShell(mode === "walk" || exterior);
-      renderer.shadowMap.needsUpdate = true;
+      updateShell();
     },
     exportModel: async () => {
       const { GLTFExporter } =
@@ -664,7 +699,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         world.setActiveFloor(activeFloorId);
         world.ceiling.visible = roof;
         world.interiorShell.visible = shell;
-        world.setShell(mode === "walk" || exterior);
+        updateShell();
       }
     },
     dispose: () => {

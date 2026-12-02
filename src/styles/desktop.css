@@ -1,0 +1,179 @@
+/* Desktop surfaces leave the warehouse itself as the strongest visual element. */
+.desktop-client {
+  --desktop-ink: #15222b;
+  --desktop-muted: #536573;
+  --desktop-outline: #cbd7de;
+  --desktop-brand: #116459;
+  --desktop-panel: rgb(255 255 255 / 78%);
+  --desktop-surface-glow: inset 0 1px 0 #fffffff5, 0 10px 30px #30556412;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--desktop-ink);
+  background: #e8eef1;
+}
+.desktop-client body {
+  background:
+    radial-gradient(ellipse at 75% -16%, #d0e6df 0%, transparent 54%),
+    radial-gradient(ellipse at 7% 6%, #e7edf6 0%, transparent 46%), #edf1f3;
+}
+.desktop-client .app-shell > .sidebar {
+  margin: 12px 0 12px 12px;
+  top: 12px;
+  height: calc(100vh - 24px);
+  color: var(--desktop-ink);
+  background: linear-gradient(145deg, #fafcfce8, #f4f8facb);
+  border: 1px solid #ffffffbf;
+  border-radius: 22px;
+  box-shadow: var(--desktop-surface-glow);
+  backdrop-filter: blur(22px) saturate(135%);
+}
+.desktop-client .sidebar > .brand,
+.desktop-client .desktop-home .brand { color: #182a36; }
+.desktop-client .sidebar .workspace-label {
+  border: 1px solid #dce7e9;
+  background: #ffffffe0;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.desktop-client .sidebar nav a { color: #4c606c; border-radius: 12px; }
+.desktop-client .sidebar nav a.active {
+  color: #135b51;
+  background: #e2f1e9;
+  box-shadow: inset 0 1px 0 #f5fff9;
+}
+.desktop-client .page h1,
+.desktop-client .twin-header h1,
+.desktop-client .builder-title h1 {
+  color: var(--desktop-ink);
+  letter-spacing: -.052em;
+  font-weight: 670;
+}
+.desktop-client .twin-header h1 { font-size: clamp(30px, 4vw, 47px); margin-block: 10px 6px; }
+.desktop-client .twin-header p,
+.desktop-client .twin-header .back-link { color: var(--desktop-muted); }
+.desktop-client .twin-header p { font-size: 13px; }
+.desktop-client .twin-header .actions { gap: 8px; }
+.desktop-client .button { color: #fff; background: #155c51; border-radius: 11px; }
+.desktop-client .button:hover { filter: brightness(1.09); }
+.desktop-client .button.secondary {
+  color: #21414a;
+  border: 1px solid #d7e2e5;
+  background: #f8fbfbd4;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.desktop-client .button:disabled { opacity: .54; }
+.desktop-client :focus-visible { outline: 2px solid #008977; outline-offset: 3px; }
+
+.desktop-client .zone-nav {
+  border: 1px solid #fff;
+  border-radius: 17px;
+  background: #f9fbfbc9;
+  box-shadow: var(--desktop-surface-glow);
+  gap: 4px;
+  padding: 5px;
+}
+.desktop-client .zone-nav button { border-radius: 12px; font-size: 13px; color: #4e626d; }
+.desktop-client .zone-nav button.active { color: #125d52; background: #dcece6; }
+.desktop-client .zone-nav .zone-count { background: #ffffffbb; color: #45666c; }
+.desktop-client .twin-layout { gap: 16px; }
+.desktop-client .viewport,
+.desktop-client .builder-preview,
+.desktop-client .design-review-scene {
+  isolation: isolate;
+  border: 1px solid #b7c7d1;
+  background: #1a2833;
+  border-radius: 22px;
+  box-shadow: 0 18px 44px #24455b24, 0 2px 8px #203e4d0d;
+}
+.desktop-client .viewport { height: clamp(540px, 74vh, 920px); }
+.desktop-client .twin-layout-expanded { background: #edf2f4; }
+.desktop-client .twin-layout-expanded > .viewport { height: 100%; }
+.desktop-client .viewport-controls { top: 15px; z-index: 5; }
+.desktop-client .viewport .segmented,
+.desktop-client .viewport .view-tool,
+.desktop-client .viewport-tools .pill,
+.desktop-client .viewport .scene-quality-control,
+.desktop-client .viewport .scene-floor-control,
+.desktop-client .viewport .shell-toggle,
+.desktop-client .viewport .scene-hover,
+.desktop-client .viewport .walk-pad {
+  border: 1px solid #ffffffe0;
+  background: linear-gradient(155deg, #f9fdfde8, #eaf2f4b8);
+  color: #1c303b;
+  box-shadow: inset 0 1px 0 #ffffffcf, 0 6px 23px #07141e3c;
+  backdrop-filter: blur(18px) saturate(145%);
+  border-radius: 15px;
+}
+.desktop-client .viewport .segmented button {
+  font-size: 11px;
+  color: #253e49;
+  border-radius: 11px;
+  min-height: 34px;
+}
+.desktop-client .viewport .segmented button.active { background: #fffffff2; color: #12584f; box-shadow: 0 2px 8px #1c536421; }
+.desktop-client .viewport .scene-quality-control { top: 70px; }
+.desktop-client .viewport .shell-toggle { top: 70px; }
+.desktop-client .viewport .view-tool,
+.desktop-client .viewport-tools .pill { font-size: 10px; }
+.desktop-client .viewport-footer {
+  background: #172a35e8;
+  border-color: #e6f8ff1f;
+  color: #edf8fc;
+  padding: 11px 16px;
+  font-size: 10px;
+  backdrop-filter: blur(16px);
+}
+.desktop-client .scene-compass { color: #f1f7fc; text-shadow: 0 2px 8px #111a20; }
+.desktop-client .carton-legend { border: 1px solid #ffffff26; background: #142630d9; border-radius: 8px; }
+.desktop-client .inspector {
+  min-height: 0;
+  max-height: clamp(540px, 74vh, 920px);
+  background: var(--desktop-panel);
+  backdrop-filter: blur(22px) saturate(125%);
+  border: 1px solid #fff;
+  border-radius: 22px;
+  box-shadow: var(--desktop-surface-glow);
+}
+.desktop-client .twin-layout-expanded > .inspector { max-height: none; }
+.desktop-client .inspector-heading h2 {
+  font-size: 23px;
+  font-weight: 660;
+  letter-spacing: -.04em;
+  margin-top: 10px;
+}
+.desktop-client .inspector-heading p,
+.desktop-client .record-card dt,
+.desktop-client .record-card .source { color: var(--desktop-muted); }
+.desktop-client .inspector .record-card,
+.desktop-client .warehouse-card,
+.desktop-client .connection-card,
+.desktop-client .inventory-explorer,
+.desktop-client .operations-overview,
+.desktop-client .builder-card,
+.desktop-client .workflow-modal {
+  border-color: #d9e3e7;
+  border-radius: 17px;
+  background: #ffffffe0;
+  box-shadow: inset 0 1px 0 #fff, 0 6px 21px #2440510e;
+}
+.desktop-client .inventory-explorer,
+.desktop-client .directory { background: #ffffffc9; border-radius: 20px; }
+.desktop-client .inspector .eyebrow { color: #4c6d75; font-size: 10px; letter-spacing: .105em; }
+.desktop-client .workspace-shortcuts { margin-top: 18px; }
+.desktop-client .builder-actions button,
+.desktop-client .design-workspace button { border-radius: 9px; }
+.desktop-client .modal-overlay { background: #1727357d; backdrop-filter: blur(8px); }
+.desktop-client .model-credit { color: #596e78; }
+@media (max-width: 1100px) {
+  .desktop-client .twin-layout > .inspector { min-height: auto; }
+}
+@media (max-width: 880px) {
+  .desktop-client .viewport .scene-quality-control,
+  .desktop-client .viewport .shell-toggle { top: 88px; }
+  .desktop-client .viewport .shell-toggle span { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .desktop-client .app-shell > .sidebar,
+  .desktop-client .viewport .segmented,
+  .desktop-client .viewport .scene-quality-control,
+  .desktop-client .inspector { backdrop-filter: none; background: #f8fbfc; }
+}

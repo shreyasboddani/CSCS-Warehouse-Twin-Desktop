@@ -1,4 +1,5 @@
-import { renderModels } from "./warehouseModels";
+import { buildingFinishes } from "./buildingFinishes";
+import { addRackModels, applyStudioConcrete, hangAisleFixtures, renderModels } from "./warehouseModels";
 import type { WarehouseModels } from "./warehouseModels";
 import { addStorageStock, indexSceneStock } from "./storageStock";
 import type { ItemMasterEntry } from "../domain/itemMaster";
@@ -116,15 +117,7 @@ export function buildWarehouseWorld({
     ctx.fillText("CSCS / WT", 54, 386);
   });
   const m = {
-    floor: material(
-      c.floorFinish === "slate"
-        ? "#85929c"
-        : c.floorFinish === "polished"
-          ? "#c7d1d8"
-          : "#b5bfc6",
-      c.floorFinish === "polished" ? 0.32 : 0.78,
-      0.05,
-    ),
+    floor: new T.MeshPhysicalMaterial({ name: "Power-troweled concrete floor", color: "#bbc0c1", roughness: 0.73 }),
     white: material("#f0f4f7", 0.45),
     navy: material("#294360", 0.48, 0.32),
     blue: material(
@@ -150,8 +143,10 @@ export function buildWarehouseWorld({
     vest: material("#d8c65e", 0.6),
     glass: material("#a4cbdc", 0.2, 0.3),
   };
+  materials.add(m.floor);
   const resources = { geometries, materials, textures };
-  const modeled = models && renderModels(models, resources);
+  const architecture = buildingFinishes(resources, models?.shell);
+  const modeled = models && renderModels(models, resources, c.rackFinish);
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
   const finishes = industrialSurfaces(resources, [c.width / 6, c.depth / 6]);
   m.floor.map = finishes.concrete;
@@ -159,6 +154,7 @@ export function buildWarehouseWorld({
   m.floor.bumpScale = 0.012;
   m.floor.roughnessMap = finishes.concreteDetail;
   m.floor.color.set(c.floorFinish === "slate" ? "#929caa" : "#ffffff");
+  if (models?.concrete) applyStudioConcrete(m.floor, models.concrete, resources, [c.width / 2.1, c.depth / 2.1], c.floorFinish);
   m.wood.map = finishes.wood;
   m.wood.color.set("#ffffff");
   m.steel.roughnessMap = finishes.metal;
@@ -301,6 +297,10 @@ export function buildWarehouseWorld({
   box(root, 0, -0.455, 0, c.width + 1, 0.75, c.depth + 1, m.white, true);
   const ground = box(root, 0, -0.035, 0, c.width, 0.07, c.depth, m.floor);
   ground.name = "Warehouse floor";
+  architecture.floorJoints(root, [
+    { x: -c.width / 2, z: front }, { x: c.width / 2, z: front },
+    { x: c.width / 2, z: back }, { x: -c.width / 2, z: back },
+  ], 0);
   const yardDepth = c.yardDepth ?? 12;
   box(
     root,
@@ -351,26 +351,10 @@ export function buildWarehouseWorld({
       box(root, x, -0.57, back + yardDepth - 2, 0.95, 0.012, 0.07, m.white);
   }
   // Architectural perimeter walls with continuous clerestory glazing.
-  box(
-    root,
-    -c.width / 2,
-    wallHeight / 2,
-    0,
-    0.18,
-    wallHeight,
-    c.depth,
-    m.white,
-  );
-  box(
-    interiorShell,
-    c.width / 2,
-    wallHeight / 2,
-    0,
-    0.18,
-    wallHeight,
-    c.depth,
-    m.white,
-  );
+  architecture.wall(root, { x: -c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2 });
+  if (c.template !== "l-flow") architecture.wall(interiorShell, {
+    x: c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2,
+  });
   for (let z = front + 2; z < back - 1; z += 5) {
     box(
       root,
@@ -403,115 +387,31 @@ export function buildWarehouseWorld({
       m.navy,
     );
   }
-  function dockWall(z: number, doors: Location[], parent: T.Object3D) {
-    const ordered = [...doors].sort((a, b) => a.x - b.x),
-      openings = ordered.map((l) => [l.x - 1.6, l.x + 1.6]);
-    let start = -c.width / 2;
-    for (const [left, right] of openings) {
-      if (left > start)
-        box(
-          parent,
-          (start + left) / 2,
-          wallHeight / 2,
-          z,
-          left - start,
-          wallHeight,
-          0.18,
-          m.white,
-        );
-      start = right;
+  function dockWall(parent: T.Object3D, z: number, coordinates: number[], edge: number) {
+    let start = -edge;
+    for (const door of [...coordinates].sort((a, b) => a - b)) {
+      const left = door - 1.6;
+      architecture.wall(parent, {
+        x: (start + left) / 2, z, bottom: 0, height: wallHeight, span: left - start,
+      });
+      architecture.wall(parent, { x: door, z, bottom: 3.7, height: wallHeight - 3.7, span: 3.2 });
+      start = door + 1.6;
     }
-    if (start < c.width / 2)
-      box(
-        parent,
-        (start + c.width / 2) / 2,
-        wallHeight / 2,
-        z,
-        c.width / 2 - start,
-        wallHeight,
-        0.18,
-        m.white,
-      );
-    for (const l of doors)
-      box(
-        parent,
-        l.x,
-        (wallHeight + 3.7) / 2,
-        z,
-        3.2,
-        wallHeight - 3.7,
-        0.18,
-        m.white,
-      );
+    architecture.wall(parent, {
+      x: (start + edge) / 2, z, bottom: 0, height: wallHeight, span: edge - start,
+    });
   }
-  const inboundDoors = layout.locations.filter((l) => l.zone === "inbound"),
-    outboundDoors = layout.locations.filter((l) => l.zone === "outbound");
-  dockWall(
-    front,
-    [...inboundDoors, ...(c.template === "u-flow" ? outboundDoors : [])],
-    root,
-  );
-  if (c.template === "through") dockWall(back, outboundDoors, interiorShell);
-  else
-    box(
-      interiorShell,
-      0,
-      wallHeight / 2,
-      back,
-      c.width,
-      wallHeight,
-      0.18,
-      m.white,
-    );
+  const inboundDoors = layout.locations.filter((l) => l.zone === "inbound");
+  const outboundDoors = layout.locations.filter((l) => l.zone === "outbound");
+  dockWall(root, front,
+    [...inboundDoors, ...(c.template === "u-flow" ? outboundDoors : [])].map((door) => door.x), c.width / 2);
+  dockWall(interiorShell, back, c.template === "through" ? outboundDoors.map((door) => door.x) : [], c.width / 2);
   if (c.template === "l-flow") {
-    // Right wall is hidden in overview; openings remain available for loading.
-    interiorShell.children
-      .filter((o) => o.position.x > c.width / 2 - 0.3)
-      .forEach((o) => (o.visible = false));
     const wall = new T.Group();
     wall.position.x = c.width / 2;
     wall.rotation.y = -Math.PI / 2;
     interiorShell.add(wall);
-    // Rotating the local wall swaps its width axis into the building depth axis.
-    const doors = [...outboundDoors].sort((a, b) => a.z - b.z);
-    let start = front;
-    for (const door of doors) {
-      const left = door.z - 1.6,
-        right = door.z + 1.6;
-      if (left > start)
-        box(
-          wall,
-          (start + left) / 2,
-          wallHeight / 2,
-          0,
-          left - start,
-          wallHeight,
-          0.18,
-          m.white,
-        );
-      box(
-        wall,
-        door.z,
-        (wallHeight + 3.7) / 2,
-        0,
-        3.2,
-        wallHeight - 3.7,
-        0.18,
-        m.white,
-      );
-      start = right;
-    }
-    if (start < back)
-      box(
-        wall,
-        (start + back) / 2,
-        wallHeight / 2,
-        0,
-        back - start,
-        wallHeight,
-        0.18,
-        m.white,
-      );
+    dockWall(wall, 0, outboundDoors.map((door) => door.z), c.depth / 2);
   }
   // Trusses, translucent roof lights, high-bay lamps.
   // A continuous perimeter frame keeps the building legible in both exterior and cutaway views.
@@ -698,9 +598,14 @@ export function buildWarehouseWorld({
     const rackGroup = new T.Group();
     root.add(rackGroup);
     rackGroup.name = "Aisle " + rack.aisle + " " + rack.side;
+    if (rack.side === "L" && modeled)
+      hangAisleFixtures(modeled.equipment, ceiling, rack.x + c.aisleWidth / 2 + 0.6, wallHeight, rack.z, rack.length);
+    const detailed = modeled && addRackModels(modeled.equipment, rackGroup, {
+      x: rack.x, z: rack.z, bays: c.bays, height: rack.height, levels: c.levels, beamY: 0.12,
+    });
     for (let b = 0; b <= c.bays; b++) {
       const z = rack.z - rack.length / 2 + b * 2.4;
-      for (const dx of [-0.58, 0.58]) {
+      if (!detailed) for (const dx of [-0.58, 0.58]) {
         box(
           rackGroup,
           rack.x + dx,
@@ -733,7 +638,7 @@ export function buildWarehouseWorld({
     }
     for (let level = 0; level < c.levels; level++) {
       const y = level * 1.25 + 0.12;
-      for (const dx of [-0.58, 0.58])
+      if (!detailed) for (const dx of [-0.58, 0.58])
         box(
           rackGroup,
           rack.x + dx,
@@ -816,29 +721,7 @@ export function buildWarehouseWorld({
         z < rack.z + rack.length / 2;
         z += 5
       ) {
-        box(root, centerX, 0.02, z, 0.05, 0.012, 0.6, m.white);
-        const left = box(
-          root,
-          centerX - 0.13,
-          0.02,
-          z - 0.2,
-          0.04,
-          0.012,
-          0.32,
-          m.white,
-        );
-        left.rotation.y = -0.8;
-        const right = box(
-          root,
-          centerX + 0.13,
-          0.02,
-          z - 0.2,
-          0.04,
-          0.012,
-          0.32,
-          m.white,
-        );
-        right.rotation.y = 0.8;
+        architecture.paintArrow(root, centerX, z);
       }
     }
   }
@@ -898,10 +781,17 @@ export function buildWarehouseWorld({
     return p;
   }
   function pallet(parent: T.Object3D, x: number, z: number, stack = true) {
-    for (const dx of [-0.45, 0, 0.45])
-      box(parent, x + dx, 0.075, z, 0.15, 0.15, 1.05, m.wood);
-    for (let dz = -0.48; dz <= 0.5; dz += 0.22)
-      box(parent, x, 0.18, z + dz, 1.15, 0.06, 0.14, m.wood);
+    const detailedPallet = modeled?.equipment.get("TimberPallet")?.clone();
+    if (detailedPallet) {
+      detailedPallet.position.set(x, 0, z);
+      detailedPallet.scale.y = 1.26;
+      parent.add(detailedPallet);
+    } else {
+      for (const dx of [-0.45, 0, 0.45])
+        box(parent, x + dx, 0.075, z, 0.15, 0.15, 1.05, m.wood);
+      for (let dz = -0.48; dz <= 0.5; dz += 0.22)
+        box(parent, x, 0.18, z + dz, 1.15, 0.06, 0.14, m.wood);
+    }
     if (stack) {
       box(parent, x, 0.58, z, 1.04, 0.72, 0.92, m.carton);
       box(parent, x - 0.27, 1.11, z, 0.5, 0.3, 0.88, m.carton);

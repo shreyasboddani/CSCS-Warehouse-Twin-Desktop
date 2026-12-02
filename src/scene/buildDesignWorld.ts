@@ -1,4 +1,5 @@
-import { renderModels } from "./warehouseModels";
+import { buildingFinishes } from "./buildingFinishes";
+import { addRackModels, applyStudioConcrete, hangAisleFixtures, renderModels } from "./warehouseModels";
 import type { WarehouseModels } from "./warehouseModels";
 import { addStorageStock, indexSceneStock } from "./storageStock";
 import type { ItemMasterEntry } from "../domain/itemMaster";
@@ -63,15 +64,7 @@ export function buildDesignWorld({
     return m;
   };
   const white = material("#e8edf2"),
-    floorMat = material(
-      c.floorFinish === "slate"
-        ? "#85929c"
-        : c.floorFinish === "polished"
-          ? "#c7d1d8"
-          : "#b5bfc6",
-      c.floorFinish === "polished" ? 0.32 : 0.78,
-      0.05,
-    ),
+    floorMat = new T.MeshPhysicalMaterial({ name: "Power-troweled concrete floor", color: "#bbc0c1", roughness: 0.73 }),
     steel = material("#7c92a6", 0.45, 0.35),
     blue = material(
       c.rackFinish === "teal"
@@ -105,8 +98,10 @@ export function buildDesignWorld({
     textures.add(map);
     return map;
   }
+  materials.add(floorMat);
   const resources = { geometries, materials, textures };
-  const modeled = models && renderModels(models, resources);
+  const architecture = buildingFinishes(resources, models?.shell);
+  const modeled = models && renderModels(models, resources, c.rackFinish);
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
   const finishes = industrialSurfaces(resources, [1 / 6, 1 / 6]);
   floorMat.map = finishes.concrete;
@@ -114,6 +109,7 @@ export function buildDesignWorld({
   floorMat.roughnessMap = finishes.concreteDetail;
   floorMat.bumpScale = 0.012;
   floorMat.color.set(c.floorFinish === "slate" ? "#929caa" : "#ffffff");
+  if (models?.concrete) applyStudioConcrete(floorMat, models.concrete, resources, [1 / 2.1, 1 / 2.1], c.floorFinish);
   pallet.map = finishes.wood;
   pallet.color.set("#ffffff");
   steel.roughnessMap = finishes.metal;
@@ -280,6 +276,7 @@ export function buildDesignWorld({
     group.name = f.name;
     group.userData.floorId = f.id;
     if (fi) slab(group, fi, elevation, 0.3, floorMat);
+    architecture.floorJoints(group, f.outline, elevation);
     slab(roof, fi, elevation + f.height, 0.15, white);
     for (let j = 0; j < f.outline.length; j++) {
       const a = f.outline[j],
@@ -289,16 +286,11 @@ export function buildDesignWorld({
       const glazed = f.height >= 6;
       const bodyTop = glazed ? f.height - 1.8 : f.height;
       const sections = wallSections(f, j, bodyTop);
-      for (const section of sections) {
-        const wall = box(wallGroup, section.x, elevation + section.bottom + section.height / 2,
-          section.z, section.width, section.height, 0.18, white);
-        wall.rotation.y = section.rotation;
-        if (section.bottom === 0) {
-          const base = box(wallGroup, section.x, elevation + 0.28, section.z,
-            section.width, 0.56, 0.22, dark);
-          base.rotation.y = section.rotation;
-        }
-      }
+      for (const section of sections) architecture.wall(wallGroup, {
+        x: section.x, z: section.z, bottom: elevation + section.bottom,
+        height: section.height, span: section.width, rotation: section.rotation,
+        floorElevation: elevation,
+      });
       if (glazed) {
         const ribbon = box(wallGroup, (a.x + b.x) / 2, elevation + f.height - 1.3,
           (a.z + b.z) / 2, length, 1, 0.1, glass);
@@ -393,10 +385,20 @@ export function buildDesignWorld({
           Math.min(7, m.width * 0.8),
         );
       } else if (m.kind === "aisle") {
+        if (modeled) {
+          const lighting = new T.Group();
+          lighting.position.copy(g.position);
+          lighting.rotation.copy(g.rotation);
+          roof.add(lighting);
+          hangAisleFixtures(modeled.equipment, lighting, 0, f.height, 0, m.bays * 2.4);
+        }
         for (const side of [-1, 1]) {
           const x = side * (m.aisleWidth / 2 + 0.6),
             height = m.levels * 1.25 + 0.3;
-          for (let b = 0; b <= m.bays; b++)
+          const detailed = modeled && addRackModels(modeled.equipment, g, {
+            x, z: 0, bays: m.bays, height, levels: m.levels, beamY: 0.3,
+          });
+          if (!detailed) for (let b = 0; b <= m.bays; b++)
             for (const dx of [-0.57, 0.57]) {
               const z = (b - m.bays / 2) * 2.4;
               box(g, x + dx, height / 2, z, 0.09, height, 0.09, blue);
@@ -404,7 +406,7 @@ export function buildDesignWorld({
             }
           for (let level = 0; level < m.levels; level++) {
             const y = level * 1.25 + 0.3;
-            for (const dx of [-0.58, 0.58])
+            if (!detailed) for (const dx of [-0.58, 0.58])
               box(g, x + dx, y, 0, 0.08, 0.1, m.bays * 2.4, beam);
             box(g, x, y - 0.03, 0, 1.05, 0.03, m.bays * 2.4, steel);
           }
@@ -415,7 +417,7 @@ export function buildDesignWorld({
             h = m.levels * 1.25 + 0.3;
           for (let b = 0; b <= m.bays; b++) {
             const z = (b - m.bays / 2) * 2.4;
-            for (const dx of [-0.58, 0.58]) {
+            if (!modeled?.equipment.has("RackGuard")) for (const dx of [-0.58, 0.58]) {
               box(g, x + dx, 0.035, z, 0.22, 0.07, 0.22, dark);
               box(g, x + dx, 0.38, z, 0.12, 0.7, 0.13, yellow);
             }
@@ -447,13 +449,8 @@ export function buildDesignWorld({
         }
         for (const x of [-m.aisleWidth / 2 + 0.15, m.aisleWidth / 2 - 0.15])
           box(g, x, 0.013, 0, 0.06, 0.012, m.bays * 2.4 + 1, yellow);
-        for (let z = -m.bays * 1.2 + 1; z < m.bays * 1.2; z += 5) {
-          box(g, 0, 0.023, z, 0.05, 0.012, 0.6, white);
-          const l = box(g, -0.13, 0.023, z - 0.2, 0.04, 0.012, 0.32, white),
-            r = box(g, 0.13, 0.023, z - 0.2, 0.04, 0.012, 0.32, white);
-          l.rotation.y = -0.8;
-          r.rotation.y = 0.8;
-        }
+        for (let z = -m.bays * 1.2 + 1; z < m.bays * 1.2; z += 5)
+          architecture.paintArrow(g, 0, z);
         addStorageStock({
           root, geometry: cube, cartonGeometry: modeled?.cartonGeometry, carton: modeled?.cartonMaterial || cardboard,
           marker: stockMarker, proxy,
@@ -665,7 +662,9 @@ export function buildDesignWorld({
         }
       } else if (["staging", "returns", "pallet-buffer"].includes(m.kind)) {
         box(g, 0, 0.01, 0, m.width, 0.015, m.depth, color);
-        box(g, 0, 0.12, 0, 1.1, 0.2, 1.2, pallet);
+        const detailedPallet = modeled?.equipment.get("TimberPallet")?.clone();
+        if (detailedPallet) g.add(detailedPallet);
+        else box(g, 0, 0.12, 0, 1.1, 0.2, 1.2, pallet);
         if (
           designPreview ||
           (loc && stock.has(loc.id))

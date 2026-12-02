@@ -19,6 +19,7 @@ type Props = {
   selected?: string;
   focus?: string;
   initialFloorId?: string;
+  initialQuality?: "auto" | "studio" | "efficient";
   mode?: ViewMode;
   onSelect?: (id: string) => void;
   compact?: boolean;
@@ -34,6 +35,7 @@ export default function WarehouseScene({
   selected,
   focus,
   initialFloorId,
+  initialQuality = "auto",
   mode = "orbit",
   onSelect,
   compact = false,
@@ -53,7 +55,7 @@ export default function WarehouseScene({
     return () => { mounted = false; };
   }, []);
   const [attempt, setAttempt] = useState(0);
-  const [quality, setQuality] = useState<"auto" | "studio" | "efficient">("auto");
+  const [quality, setQuality] = useState<"auto" | "studio" | "efficient">(initialQuality);
   const [exterior, setExterior] = useState(false);
   const [floorId, setFloorId] = useState(initialFloorId || "");
   useEffect(() => {
@@ -144,8 +146,8 @@ export default function WarehouseScene({
             Graphics
             <select value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)}>
               <option value="auto">Automatic</option>
-              <option value="studio">Studio lighting</option>
-              <option value="efficient">Lower GPU usage</option>
+              <option value="studio">Studio detail</option>
+              <option value="efficient">Performance</option>
             </select>
           </label>
           {inspected && (
@@ -211,7 +213,7 @@ export default function WarehouseScene({
               <span>Click the floor to walk there</span>
             ) : null}
           </div>
-          {mode !== "walk" && (
+          {mode !== "walk" && (selected || focus !== "aisle-view") && (
             <div className="shell-toggle">
               <button
                 className={!exterior ? "active" : ""}

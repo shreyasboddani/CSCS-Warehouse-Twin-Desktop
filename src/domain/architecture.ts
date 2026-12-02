@@ -30,7 +30,7 @@ export function wallSections(floor: DesignFloor, edge: number, top = floor.heigh
 }
 
 /** Exact interior spans for roof members over a concave floor, with no cutout bridging. */
-export function roofSpans(floor: DesignFloor, z: number) {
+export function roofSpans(floor: Pick<DesignFloor, "outline">, z: number) {
   const xs = floor.outline.flatMap((a, i) => {
     const b = floor.outline[(i + 1) % floor.outline.length];
     return (a.z <= z && b.z > z) || (b.z <= z && a.z > z)

@@ -1,3 +1,4 @@
+import type { ItemMasterEntry } from "../domain/itemMaster";
 import { squareFeet, feet, meters, formatFeet } from "../domain/units";
 import { NumberInput } from "./NumberInput";
 import type { DraftInput } from "../domain/drafts";
@@ -49,6 +50,7 @@ export function DesignEditor({
   onApply,
   onClose,
   records = [],
+  itemMaster,
   onSaveDraft,
   draftStatus,
   draftContext,
@@ -57,6 +59,7 @@ export function DesignEditor({
   onApply: (config: WarehouseConfig) => void;
   onClose: (config?: WarehouseConfig) => void;
   records?: OperationalRecord[];
+  itemMaster?: ItemMasterEntry[];
   onSaveDraft?: (
     config: WarehouseConfig,
     context: DraftInput["context"],
@@ -963,6 +966,7 @@ export function DesignEditor({
                 <Scene
                   config={currentConfig}
                   records={records}
+                  itemMaster={itemMaster}
                   designPreview
                   initialFloorId={floor.id}
                   mode={previewMode}

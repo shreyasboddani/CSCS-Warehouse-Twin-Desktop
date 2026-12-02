@@ -9,7 +9,13 @@ const metadata = JSON.parse(extractFile(archive, "package.json"));
 assert.equal(metadata.version, version);
 assert.equal(metadata.warehouseSignedUpdates === true, channel === "signed");
 
-for (const file of ["models/warehouse-details.glb", "desktop/warehouse-cinematic.jpg", "index.html"]) {
+for (const file of [
+  "models/warehouse-details.glb", "desktop/warehouse-cinematic.jpg", "index.html",
+  "materials/concrete-color.webp", "materials/concrete-normal.webp",
+  "materials/concrete-roughness.webp", "materials/warehouse-light.hdr",
+  ...["cladding", "wall-concrete"].flatMap((name) =>
+    ["color", "normal", "roughness"].map((channel) => `materials/${name}-${channel}.webp`)),
+]) {
   assert.deepEqual(extractFile(archive, join("dist", file)), readFileSync(join("dist", file)),
     `Bundled ${file} does not match the build.`);
 }
