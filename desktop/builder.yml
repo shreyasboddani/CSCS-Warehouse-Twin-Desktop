@@ -20,7 +20,3 @@ mac:
 win:
   icon: desktop/icon.png
   signAndEditExecutable: false
-  target:
-    - portable
-portable:
-  artifactName: "CSCS-Warehouse-Twin-${version}-Windows-${arch}.${ext}"
