@@ -71,7 +71,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          # electron-builder can package the arm64 target from the Intel hosted image.
+          - os: macos-15-intel
             platform: mac
             arch: arm64
             resources: release-desktop/mac-arm64/CSCS Warehouse Twin.app/Contents/Resources
