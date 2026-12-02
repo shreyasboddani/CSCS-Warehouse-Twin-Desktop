@@ -1,0 +1,111 @@
+const { app, BrowserWindow, dialog, Menu, shell, utilityProcess } = require("electron");
+const { randomBytes } = require("node:crypto");
+const { join } = require("node:path");
+const { renderWarehouse } = require("./render.cjs");
+
+let window;
+let worker;
+let origin;
+let quitting = false;
+const accessKey = randomBytes(32).toString("hex");
+
+async function startWorkspace() {
+  const root = app.getAppPath();
+  const dataDirectory = app.getPath("userData");
+  const env = { ...process.env, NODE_ENV: "development", WAREHOUSE_DESKTOP_KEY: accessKey };
+  for (const key of ["PUBLIC_ORIGIN", "VERCEL", "VERCEL_ENV", "VERCEL_URL", "DATABASE_URL"]) delete env[key];
+  worker = utilityProcess.fork(join(root, "dist-desktop", "server.mjs"), [
+    join(dataDirectory, "warehouse.db"), join(root, "dist"),
+  ], { env, serviceName: "Warehouse Twin local database" });
+  const port = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("The workspace server did not start in time.")), 20000);
+    worker.once("message", (message) => {
+      clearTimeout(timeout);
+      if (Number.isInteger(message.port)) resolve(message.port);
+      else reject(new Error("The workspace database could not be opened."));
+    });
+    worker.once("exit", () => {
+      clearTimeout(timeout);
+      reject(new Error("The workspace server closed."));
+    });
+  });
+  origin = `http://127.0.0.1:${port}`;
+  worker.once("exit", () => {
+    if (!quitting) {
+      dialog.showErrorBox("Warehouse Twin closed the local server", "Reopen Warehouse Twin to reconnect to your workspace.");
+      app.quit();
+    }
+  });
+}
+
+async function openWindow() {
+  window = new BrowserWindow({
+    title: "CSCS Warehouse Twin",
+    width: 1460, height: 960,
+    minWidth: 760, minHeight: 580,
+    backgroundColor: "#eef3f8",
+    show: false,
+    webPreferences: {
+      partition: "persist:warehouse-twin",
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  const contents = window.webContents;
+  contents.session.webRequest.onBeforeSendHeaders({ urls: [origin + "/*"] }, (details, callback) => {
+    callback({ requestHeaders: { ...details.requestHeaders, "X-Warehouse-Desktop": accessKey } });
+  });
+  contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  contents.session.setPermissionCheckHandler(() => false);
+  contents.on("will-navigate", (event, url) => {
+    if (new URL(url).origin !== origin) event.preventDefault();
+  });
+  contents.on("will-redirect", (event, url) => {
+    if (new URL(url).origin !== origin) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    const target = new URL(url);
+    if (target.protocol === "https:" && !target.username && !target.password) void shell.openExternal(target.href);
+    return { action: "deny" };
+  });
+  window.once("ready-to-show", () => window?.show());
+  window.on("closed", () => { window = undefined; });
+  await window.loadURL(origin);
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => {
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
+      { label: "Workspace", submenu: [
+        { label: "Render a GLB in Blender…", click: () => void renderWarehouse(window) },
+        { label: "Show Local Data Folder", click: () => void shell.openPath(app.getPath("userData")) },
+        { type: "separator" }, { role: "close" },
+      ] },
+      { role: "editMenu" }, { role: "windowMenu" },
+    ]));
+    await startWorkspace();
+    await openWindow();
+  }).catch((error) => {
+    dialog.showErrorBox("Warehouse Twin could not start", error.message);
+    app.quit();
+  });
+  app.on("activate", () => {
+    if (origin && !window) void openWindow();
+  });
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("before-quit", () => {
+    quitting = true;
+    worker?.kill();
+  });
+}

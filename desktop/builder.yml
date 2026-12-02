@@ -1,0 +1,27 @@
+appId: com.cscs.warehouse-twin
+productName: CSCS Warehouse Twin
+directories:
+  output: release-desktop
+files:
+  - dist/**
+  - dist-desktop/**
+  - desktop/*.cjs
+extraResources:
+  - from: desktop/render-warehouse.py
+    to: render-warehouse.py
+npmRebuild: false
+asar: true
+artifactName: "CSCS-Warehouse-Twin-${version}-${os}-${arch}.${ext}"
+mac:
+  icon: desktop/icon.png
+  category: public.app-category.business
+  identity: "-"
+  target:
+    - dmg
+win:
+  icon: desktop/icon.png
+  signAndEditExecutable: false
+  target:
+    - portable
+portable:
+  artifactName: "CSCS-Warehouse-Twin-${version}-Windows-${arch}.${ext}"
