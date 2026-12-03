@@ -1,17 +1,19 @@
 import { formatFeet } from "../domain/units";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./service";
 import { mobileRobots } from "../domain/design";
-import { conveyorKinds } from "../domain/automation";
+import { hasParcelDemo, runsParcelFlow } from "../domain/automation";
 import type { AutomationCommand } from "../domain/automation";
 import type { Warehouse } from "../domain/warehouse";
 
 export function AutomationPanel({
   warehouse,
   onChange,
+  rehearsal,
 }: {
   warehouse: Warehouse;
   onChange: (warehouse: Warehouse) => void;
+  rehearsal?: number;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -29,9 +31,15 @@ export function AutomationPanel({
     warehouse.config.design?.floors.flatMap((f) =>
       f.modules.map((m) => ({ ...m, floorName: f.name })),
     ) || [];
-  const conveyors = fixtures.filter((m) => conveyorKinds.includes(m.kind));
+  const conveyors = fixtures.filter(runsParcelFlow);
   const [toteLabel, setToteLabel] = useState("Test tote");
+  const [parcelType, setParcelType] = useState<"standard" | "no-read" | "irregular">("standard");
+  const [correctedCode, setCorrectedCode] = useState("");
+  const [playing, setPlaying] = useState(false);
+  const inFlight = useRef(false);
   async function command(command: AutomationCommand) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError("");
     try {
@@ -45,15 +53,37 @@ export function AutomationPanel({
         config: warehouse.config,
         records: warehouse.records,
       });
+      if (command.type === "demo-run") setPlaying(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Simulation command failed.");
+      setPlaying(false);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
+  const nextStep = useRef(command);
+  useEffect(() => { nextStep.current = command; });
+  const canPlay = !!state && !state.paused;
+  const hasWork = !!state && (state.totes.some((tote) => tote.status !== "Delivered") ||
+    state.missions.some((mission) => mission.status === "Queued" || mission.status === "Running") ||
+    state.robots.some((robot) => robot.charging));
+  useEffect(() => {
+    if (!playing || !canPlay || !hasWork) return;
+    const timer = window.setInterval(() => void nextStep.current({ type: "step", seconds: 1 }), 1000);
+    return () => window.clearInterval(timer);
+  }, [playing, canPlay, hasWork]);
+  const requested = useRef(0);
+  const panel = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!rehearsal || rehearsal === requested.current) return;
+    requested.current = rehearsal;
+    if (panel.current) panel.current.open = true;
+    nextStep.current({ type: "demo-run" });
+  }, [rehearsal]);
   if (!modules.length && !conveyors.length) return null;
   return (
-    <details className="automation-panel">
+    <details className="automation-panel" id="automation-lab" ref={panel}>
       <summary>
         <span>Automation lab</span>
         <span className="pill">
@@ -76,6 +106,9 @@ export function AutomationPanel({
           </strong>
         </div>
         <fieldset disabled={busy} className="automation-controls">
+          {hasParcelDemo(warehouse.config) && (
+            <button className="button small" onClick={() => void command({ type: "demo-run" })}>Run demo scenario</button>
+          )}
           <button
             className="button secondary small"
             onClick={() => void command({ type: "reset" })}
@@ -102,6 +135,10 @@ export function AutomationPanel({
                   Advance {seconds}s
                 </button>
               ))}
+              <button className="button secondary small" disabled={state.paused || !hasWork} aria-pressed={playing && hasWork}
+                onClick={() => setPlaying((value) => !value)}>
+                {playing && hasWork ? "Stop autoplay" : "Play simulation"}
+              </button>
             </>
           )}
           <label>
@@ -240,12 +277,9 @@ export function AutomationPanel({
         )}
         {!!conveyors.length && (
           <section className="automation-conveyors">
-            <h3>Conveyor buffers & handoffs</h3>
+            <h3>Parcel stations & handoffs</h3>
             <p className="automation-note">
-              Logical transfer rehearsal: four virtual totes per conveyor. Links
-              use the editor's destination and source fields. Set a receiving
-              fixture to finish a flow. This does not certify physical belt
-              connections.
+              Parcels wait for a clear receiving zone, pass through sensors and scanners, then follow the configured divert.
             </p>
             <label>
               Virtual tote label{" "}
@@ -254,6 +288,13 @@ export function AutomationPanel({
                 value={toteLabel}
                 onChange={(e) => setToteLabel(e.target.value)}
               />
+            </label>
+            <label>Parcel type
+              <select value={parcelType} onChange={(event) => setParcelType(event.target.value as typeof parcelType)}>
+                <option value="standard">Standard barcode</option>
+                <option value="no-read">Unreadable label</option>
+                <option value="irregular">Oversized parcel</option>
+              </select>
             </label>
             <div className="automation-robots">
               {conveyors.map((m) => {
@@ -286,6 +327,8 @@ export function AutomationPanel({
                             type: "tote",
                             equipmentId: m.id,
                             label: toteLabel,
+                            barcode: parcelType === "no-read" ? undefined : toteLabel,
+                            length: parcelType === "irregular" ? .83 : .28,
                           })
                         }
                       >
@@ -312,19 +355,36 @@ export function AutomationPanel({
               })}
             </div>
             {state && (
-              <div className="automation-queue">
+              <>
+              <div className="connection-metrics" aria-label="Simulated throughput">
+                <span>{state.totes.filter(tote => tote.parcel?.read === "Read").length} barcode reads</span>
+                <span>{state.totes.filter(tote => tote.parcel?.route === "Exception" && tote.status === "Delivered").length} held for review</span>
+                <span>{state.totes.filter(tote => tote.parcel?.route === "Irregular" && tote.status === "Delivered").length} oversized delivered</span>
+              </div>
+              {state.totes.some(tote => tote.parcel?.route === "Exception" && tote.status === "Delivered") && (
+                <label>Replacement barcode<input maxLength={60} value={correctedCode} onChange={(event) => setCorrectedCode(event.target.value)} /></label>
+              )}
+              <div className="automation-queue" aria-label="Parcel tracking">
                 {[...state.totes].reverse().map((t) => (
                   <div key={t.id}>
                     <code>{t.id.slice(0, 8)}</code>
                     <span>
                       {t.label} ·{" "}
                       {fixtures.find((m) => m.id === t.equipmentId)?.label}
+                      {t.parcel && ` · ${t.parcel.read}`}
+                      {t.parcel?.route && ` · ${t.parcel.route}`}
                     </span>
                     <strong>{t.status}</strong>
                     <span>{t.reason}</span>
+                    {t.parcel?.route === "Exception" && t.status === "Delivered" && (
+                      <button className="button secondary small" disabled={busy || !correctedCode.trim()} onClick={() => {
+                        void command({ type: "relabel", toteId: t.id, barcode: correctedCode });
+                      }}>Relabel and re-induct</button>
+                    )}
                   </div>
                 ))}
               </div>
+              </>
             )}
           </section>
         )}

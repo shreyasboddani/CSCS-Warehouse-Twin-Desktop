@@ -183,6 +183,15 @@ export const equipmentCatalog = [
     color: "#3d8d99",
   },
   {
+    id: "humanoid",
+    name: "Humanoid material handler",
+    group: "Robots",
+    width: 0.65,
+    depth: 0.68,
+    height: 1.68,
+    color: "#6f88ac",
+  },
+  {
     id: "forklift",
     name: "Forklift",
     group: "Equipment",
@@ -220,7 +229,14 @@ export const equipmentCatalog = [
   },
 ] as const;
 export type EquipmentKind = (typeof equipmentCatalog)[number]["id"];
-export const mobileRobots: EquipmentKind[] = ["amr", "agv", "tugger"];
+export const mobileRobots: EquipmentKind[] = ["amr", "agv", "tugger", "humanoid"];
+export const parcelStages = ["singulate", "gap", "align", "scan", "divert", "induct", "bag", "exception",
+  "irregular", "carousel", "palletize", "photo-eye"] as const;
+export const parcelStageNames: Record<(typeof parcelStages)[number], string> = {
+  singulate: "Singulator", gap: "Gapper", align: "Aligner", scan: "Scan tunnel", divert: "Sorter",
+  induct: "Robotic induct", bag: "Bagging / debagging", exception: "Exception station",
+  irregular: "Irregulars station", carousel: "Storage carousel", palletize: "Palletizing cell", "photo-eye": "Photo eye",
+};
 const pointSchema = z.object({
   x: z.number(),
   z: z.number(),
@@ -266,6 +282,9 @@ export const moduleSchema = z.object({
   loop: z.boolean().default(false),
   sourceId: z.string().max(64).optional(),
   targetId: z.string().max(64).optional(),
+  parcelStage: z.enum(parcelStages).optional(),
+  exceptionTargetId: z.string().max(64).optional(),
+  irregularTargetId: z.string().max(64).optional(),
 });
 export const floorSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/),
@@ -910,8 +929,8 @@ export function generateDesignLayout(c: WarehouseConfig, includeStorage = true):
       if (
         (m.sourceId &&
           !floor.modules.some((n) => n.id === m.sourceId && n.id !== m.id)) ||
-        (m.targetId &&
-          !floor.modules.some((n) => n.id === m.targetId && n.id !== m.id))
+        [m.targetId, m.exceptionTargetId, m.irregularTargetId].some((id) => id &&
+          !floor.modules.some((n) => n.id === id && n.id !== m.id))
       )
         errors.push(
           `${m.label}: workflow source/destination must reference another module on this floor.`,

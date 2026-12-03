@@ -46,6 +46,12 @@ Cartons stay at Item Master scale in both layout types. Empty bins are selectabl
 
 For eaches with small Item Master dimensions, the renderer groups stock into cartons sized to fit the units. Larger items and stock already counted by case use individual packages. Use **Packaging** on the bin inspector to choose kraft, white, or a timber crate, or to set the units per carton for that SKU and stock unit. Catalog re-imports retain these local presentation settings.
 
+## Fulfillment campus simulation
+
+In a commissioned demo warehouse, **Run parcel demo** frames the equipment line and starts three parcel cases plus the robot missions. The **Automation lab** shows station buffers and parcel tracking. Standard stock travels through induction, singulation, gapping, alignment, scanning, accumulation, sorting, bagging, the carousel buffer, and palletizing. Unreadable labels go to exception handling, and oversized parcels use a bypass. Relabeling sends a held parcel back to induction. Parcel tracks and robot missions are local simulations. Vendor controllers and live SCOTI connections require separate integration and commissioning.
+
+To provision the fixture for a desktop account, save eight JPEGs named `product-0.jpg` through `product-7.jpg` in a temporary folder and run `node --import tsx scripts/seed-operations-demo.ts existing-warehouse.db photo-folder`. The script adds one warehouse to a single local account, stores its images in SQLite and leaves any existing demo untouched.
+
 ## Run the web edition locally
 
 Requires Node.js 24+ for the SQLite backend.

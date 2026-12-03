@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const modelNames = ["ElectricForklift", "RackUpright", "RackBeam", "RackDeck", "RackGuard", "TimberPallet", "HighBayLight", "SuspensionCable"] as const;
 type ModelName = typeof modelNames[number];
 const operationsNames = ["DockTruck", "WarehouseWorker", "PackingBench", "QualityBench", "ScanBench",
-  "RollerConveyor", "ParcelBelt", "SortConveyor", "MobileRobot", "PalletTug",
+  "RollerConveyor", "ParcelBelt", "SortConveyor", "MobileRobot", "PalletTug", "HumanoidHandler",
   "RobotArmBase", "RobotArmLinkage", "ReturnsCage", "YardTree", "YardTreeSimple"] as const;
 type OperationsName = typeof operationsNames[number];
 export type SurfaceMaps = { map: T.Texture; normalMap: T.Texture; roughnessMap: T.Texture };

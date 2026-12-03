@@ -49,11 +49,23 @@ export type AutomationState = {
     status: "Moving" | "Waiting" | "Delivered";
     reason: string;
     visited: string[];
+    parcel?: { barcode: string; length: number; read: "Pending" | "Read" | "No read"; aligned?: boolean;
+      capturedAt?: number; route?: "Standard" | "Exception" | "Irregular"; relabeled?: boolean };
+    dwell?: number;
   }[];
 };
 export const conveyorKinds = ["belt", "roller", "sorter"];
+export function runsParcelFlow(module: DesignModule) {
+  return conveyorKinds.includes(module.kind) || !!module.parcelStage &&
+    ["induct", "bag", "carousel", "palletize"].includes(module.parcelStage);
+}
+export function parcelLength(module: DesignModule) {
+  return conveyorKinds.includes(module.kind) ? module.depth : 1;
+}
 export const automationCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reset") }),
+  z.object({ type: z.literal("demo-run") }),
+  z.object({ type: z.literal("relabel"), toteId: z.string().max(64), barcode: z.string().trim().min(1).max(60) }),
   z.object({
     type: z.literal("step"),
     seconds: z.number().int().min(1).max(30),
@@ -80,6 +92,8 @@ export const automationCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("tote"),
     equipmentId: z.string().max(64),
     label: z.string().trim().min(1).max(80),
+    barcode: z.string().trim().min(1).max(60).optional(),
+    length: z.number().min(.05).max(2).optional(),
   }),
 ]);
 export type AutomationCommand = z.infer<typeof automationCommandSchema>;
@@ -103,7 +117,7 @@ export function createAutomation(config: WarehouseConfig): AutomationState {
   const equipment =
     config.design?.floors.flatMap((f) =>
       f.modules
-        .filter((m) => conveyorKinds.includes(m.kind))
+        .filter(runsParcelFlow)
         .map((m) => ({ id: m.id, enabled: true, capacity: 4 })),
     ) || [];
   if (!config.design || (!modules.length && !equipment.length))
@@ -159,6 +173,7 @@ export function applyAutomation(
 ): AutomationState {
   const command = automationCommandSchema.parse(input);
   if (command.type === "reset") return createAutomation(config);
+  if (command.type === "demo-run") return createParcelDemoRun(config, newId);
   const state = previous ? structuredClone(previous) : createAutomation(config);
   if (state.designKey !== automationDesignKey(config))
     throw new Error(
@@ -173,6 +188,25 @@ export function applyAutomation(
   );
   if (command.type === "pause") {
     state.paused = command.paused;
+    return state;
+  }
+  if (command.type === "relabel") {
+    const tote = state.totes.find((item) => item.id === command.toteId);
+    const at = tote && allModules.get(tote.equipmentId);
+    if (!tote?.parcel || tote.status !== "Delivered" || at?.module.parcelStage !== "exception")
+      throw new Error("Select a parcel held at an exception station.");
+    const inlet = at.floor.modules.find((item) => item.parcelStage === "induct" && !item.sourceId);
+    const receiving = state.equipment.find((item) => item.id === inlet?.id);
+    if (!inlet || !receiving?.enabled) throw new Error("The induction station must be available.");
+    if (state.totes.filter((item) => item.equipmentId === inlet.id && item.status !== "Delivered").length >= receiving.capacity)
+      throw new Error("Induction buffer full. Advance the simulation and try again.");
+    tote.parcel = { barcode: command.barcode, length: tote.parcel.length, read: "Pending", relabeled: true };
+    tote.status = "Moving";
+    tote.equipmentId = inlet.id;
+    tote.progress = 0;
+    tote.dwell = undefined;
+    tote.visited = [inlet.id];
+    tote.reason = "Label replaced. Returned to induction.";
     return state;
   }
   if (command.type === "equipment" || command.type === "tote") {
@@ -201,6 +235,9 @@ export function applyAutomation(
         status: "Moving",
         reason: "",
         visited: [equipment.id],
+        ...(command.barcode !== undefined || command.length !== undefined ? {
+          parcel: { barcode: command.barcode || "", length: command.length ?? .28, read: "Pending" as const },
+        } : {}),
       });
     }
     return state;
@@ -432,25 +469,66 @@ export function applyAutomation(
         robot.status = "Idle";
       }
     }
-    // Logical buffer handoffs are one-hop per tick; physical belt geometry is not inferred.
-    for (const tote of state.totes) {
-      if (tote.status === "Delivered") continue;
+    const activeTotes = state.totes.filter((tote) => tote.status !== "Delivered");
+    const equipmentById = new Map(state.equipment.map((equipment) => [equipment.id, equipment]));
+    const byEquipment = new Map<string, typeof activeTotes>();
+    for (const tote of activeTotes) {
+      const line = byEquipment.get(tote.equipmentId) ?? [];
+      line.push(tote);
+      byEquipment.set(tote.equipmentId, line);
+    }
+    for (const tote of activeTotes) {
       const current = allModules.get(tote.equipmentId)!,
-        equipment = state.equipment.find((e) => e.id === tote.equipmentId)!;
+        equipment = equipmentById.get(tote.equipmentId)!;
       tote.reason = "";
       if (!equipment.enabled) {
         tote.status = "Waiting";
         tote.reason = "Conveyor paused.";
         continue;
       }
-      const length = current.module.depth;
+      const station = current.module.parcelStage;
+      const length = parcelLength(current.module);
+      const advanced = tote.progress + current.module.speed * 0.1;
+      const line = byEquipment.get(tote.equipmentId)!;
+      const lead = tote.parcel && line.find((other) => other !== tote && other.equipmentId === tote.equipmentId &&
+        (other.progress > tote.progress || (other.progress === tote.progress && line.indexOf(other) < line.indexOf(tote))));
+      const spacing = station === "gap" || station === "singulate" ? .23 : .12;
+      const limit = lead ? Math.max(tote.progress, lead.progress -
+        ((lead.parcel?.length ?? .28) + (tote.parcel?.length ?? .28)) / 2 - spacing) : length;
       tote.progress = Math.min(
         length,
-        tote.progress + current.module.speed * 0.1,
+        advanced,
+        limit,
       );
-      tote.status = "Moving";
+      tote.status = tote.progress + 1e-7 < Math.min(length, advanced) ? "Waiting" : "Moving";
+      if (tote.status === "Waiting") tote.reason = "Waiting for clear photo eye.";
+      if (station === "photo-eye" && tote.parcel && tote.progress >= length / 2)
+        tote.parcel.capturedAt ??= state.elapsed;
+      if (station === "scan" && tote.parcel && tote.progress >= length / 2 && tote.parcel.read === "Pending") {
+        tote.parcel.read = tote.parcel.barcode ? "Read" : "No read";
+        tote.parcel.capturedAt = state.elapsed;
+      }
       if (tote.progress < length) continue;
-      const destination = allModules.get(current.module.targetId || "");
+      if (station === "align" && tote.parcel) tote.parcel.aligned = true;
+      const cycle = station === "palletize" ? 2.4 : station === "induct" || station === "carousel" ? 1.6 : station === "bag" ? 1.2 : 0;
+      if (cycle && (tote.dwell ?? 0) < cycle) {
+        tote.dwell = (tote.dwell ?? 0) + .1;
+        tote.status = "Waiting";
+        tote.reason = station === "palletize" ? "Gripping and placing on pallet." :
+          station === "induct" ? "Capturing and placing parcel." : station === "carousel" ? "Indexing a tray." : "Grouping parcel into bag.";
+        continue;
+      }
+      let nextId = current.module.targetId;
+      if (station === "divert" && tote.parcel) {
+        if (tote.parcel.length > .72) {
+          nextId = current.module.irregularTargetId || nextId;
+          tote.parcel.route = "Irregular";
+        } else if (tote.parcel.read === "No read") {
+          nextId = current.module.exceptionTargetId || nextId;
+          tote.parcel.route = "Exception";
+        } else tote.parcel.route = "Standard";
+      }
+      const destination = allModules.get(nextId || "");
       if (
         !destination ||
         destination.floor.id !== current.floor.id ||
@@ -473,13 +551,11 @@ export function applyAutomation(
           "Destination source handshake does not match this conveyor.";
         continue;
       }
-      const next = state.equipment.find((e) => e.id === destination.module.id);
+      const next = equipmentById.get(destination.module.id);
       if (next) {
         if (
           !next.enabled ||
-          state.totes.filter(
-            (t) => t.status !== "Delivered" && t.equipmentId === next.id,
-          ).length >= next.capacity
+          (byEquipment.get(next.id) || []).filter((t) => t.equipmentId === next.id && t.status !== "Delivered").length >= next.capacity
         ) {
           tote.status = "Waiting";
           tote.reason = next.enabled
@@ -495,13 +571,41 @@ export function applyAutomation(
         }
         tote.equipmentId = next.id;
         tote.progress = 0;
+        tote.dwell = undefined;
         tote.visited.push(next.id);
+        const receiving = byEquipment.get(next.id) ?? [];
+        receiving.push(tote);
+        byEquipment.set(next.id, receiving);
       } else {
         tote.equipmentId = destination.module.id;
         tote.status = "Delivered";
-        tote.reason = "Virtual tote delivered; physical inventory unchanged.";
+        tote.reason = tote.parcel?.route === "Exception" ? "Held at exception station for label review."
+          : tote.parcel?.route === "Irregular" ? "Delivered to oversized-parcel handling."
+          : "Virtual tote delivered.";
       }
     }
   }
   return state;
+}
+
+export function hasParcelDemo(config: WarehouseConfig) {
+  return !!config.design?.floors.some((floor) => floor.modules.some((m) => m.parcelStage === "induct" && !m.sourceId) &&
+    floor.modules.some((m) => m.parcelStage === "divert" && m.irregularTargetId && m.exceptionTargetId));
+}
+
+export function createParcelDemoRun(config: WarehouseConfig, newId: () => string, start = true) {
+  if (!hasParcelDemo(config)) throw new Error("Add a robotic induct and a sorter with both exception routes.");
+  const floor = config.design!.floors.find((floor) => floor.modules.some((m) =>
+    m.parcelStage === "divert" && m.exceptionTargetId && m.irregularTargetId) &&
+    floor.modules.some((m) => m.parcelStage === "induct" && !m.sourceId))!;
+  const source = floor.modules.find((m) => m.parcelStage === "induct" && !m.sourceId)!;
+  let state = createAutomation(config);
+  for (const [label, barcode, length] of [
+    ["Parcel ATL-1046", "ATL-1046", .31], ["Parcel with label damage", undefined, .33], ["Long idler carton", "ATL-1057", .83],
+  ] as const) state = applyAutomation(config, state, { type: "tote", equipmentId: source.id, label, barcode, length }, newId);
+  for (const { module } of robotModules(config)) {
+    if (module.route.length >= 2)
+      state = applyAutomation(config, state, { type: "enqueue", robotId: module.id, priority: 3 }, newId);
+  }
+  return { ...state, paused: !start };
 }

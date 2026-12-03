@@ -282,6 +282,28 @@ def mobile_robot(tug):
         tube("Tow hitch pin", (0, .56, .34), (0, .56, .53), .047, steel)
 
 
+def humanoid():
+    box("Sensor head shell", (0, -.015, 1.59), (.24, .22, .21), trailer, .052)
+    box("Stereo vision bar", (0, -.135, 1.60), (.183, .034, .067), plastic, .013)
+    for x in (-.054, .054):
+        oval("Camera lens", (x, -.154, 1.60), (.030, .012, .026), glass)
+    tube("Neck gimbal", (0, 0, 1.40), (0, 0, 1.51), .067, aluminum)
+    box("Composite chest", (0, 0, 1.225), (.42, .252, .36), trailer, .075)
+    box("Battery backplate", (0, .145, 1.23), (.28, .079, .31), blue, .024)
+    box("Control status panel", (0, -.143, 1.25), (.16, .040, .11), blue, .018)
+    tube("Torso articulation", (0, 0, .88), (0, 0, 1.12), .105, plastic)
+    box("Pelvic shell", (0, 0, .88), (.34, .23, .185), trailer, .041)
+    for side in (-1, 1):
+        shoulder, elbow, wrist = (side * .255, 0, 1.32), (side * .287, .004, 1.065), (side * .225, -.178, .927)
+        hip, knee, ankle = (side * .123, .01, .86), (side * .143, -.031, .469), (side * .154, .02, .138)
+        for joint, radius in [(shoulder, .077), (elbow, .052), (hip, .073), (knee, .063), (ankle, .05)]:
+            oval("Capped servo joint", joint, (radius, radius, radius), aluminum)
+        for first, last, radius in [(shoulder, elbow, .062), (elbow, wrist, .052), (hip, knee, .075), (knee, ankle, .061)]:
+            tube("Composite actuator housing", first, last, radius, trailer, radius * .71)
+        box("Low profile gripping tool", (wrist[0], wrist[1] - .029, wrist[2]), (.07, .12, .064), plastic, .012)
+        box("Traction foot plate", (ankle[0], -.046, .054), (.151, .247, .106), plastic, .025)
+
+
 def arm_base():
     box("Anchor plinth", (0, 0, .064), (.88, .86, .128), plastic, .045)
     tube("Pedestal", (0, 0, .124), (0, 0, .55), .29, blue, .205, 20)
@@ -366,6 +388,7 @@ models = [
     assembly("SortConveyor", lambda: conveyor("sorter")),
     assembly("MobileRobot", lambda: mobile_robot(False)),
     assembly("PalletTug", lambda: mobile_robot(True)),
+    assembly("HumanoidHandler", humanoid),
     assembly("RobotArmBase", arm_base),
     assembly("RobotArmLinkage", arm_linkage),
     assembly("ReturnsCage", returns_cage),

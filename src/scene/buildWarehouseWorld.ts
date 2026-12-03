@@ -985,7 +985,7 @@ export function buildWarehouseWorld({
     setAutomation: (
       _state?: import("../domain/automation").AutomationState,
     ) => {},
-    animate: (_elapsed: number) => {},
+    animate: (_elapsed: number, _dt?: number) => {},
     binMeshes,
     highlight,
     ceiling,

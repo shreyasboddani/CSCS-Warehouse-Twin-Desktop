@@ -457,6 +457,16 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         planCamera.zoom = 1;
         fitProjection();
       }
+    } else if (id === "automation-line" && modules.size) {
+      const fixtures = [...modules.values()].filter((item) => item.parcelStage);
+      if (fixtures.length) {
+        const bounds = new T.Box3();
+        for (const item of fixtures) bounds.expandByPoint(new T.Vector3(item.x, walkElevation, item.z));
+        bounds.expandByScalar(3.0);
+        const framed = frameFacility(bounds, aspect, "orbit", perspective.fov);
+        point.copy(framed.target);
+        to = framed.position;
+      }
     } else if (id === "yard-view" && yardDock) {
       const dock = yardDock.moduleId ? modules.get(yardDock.moduleId) : undefined;
       const pose = dock ? { x: dock.x, z: dock.z, rotation: -T.MathUtils.degToRad(dock.rotation) }
@@ -742,6 +752,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   document.addEventListener("visibilitychange", onVisibility);
   resize();
   const drawnPosition = new T.Vector3(Infinity, Infinity, Infinity), drawnRotation = new T.Quaternion();
+  let hasSimulation = false;
   const animated = world.operators.length > 0 ||
     (options.designPreview && c.design?.floors.some((floor) =>
       floor.modules.some((module) => module.route.length > 1 && module.task !== "idle")));
@@ -835,8 +846,8 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       }
       controls.update();
     }
-    const playing = !!animated && !reduced && now < activeUntil;
-    if (playing) world.animate(elapsed);
+    const playing = !!(animated || hasSimulation) && !reduced && now < activeUntil;
+    if (playing) world.animate(elapsed, dt);
     if (playing)
       world.operators.forEach(({ arm, phase }) => {
         arm.rotation.x = Math.sin(elapsed * 1.3 + phase) * 0.04;
@@ -858,6 +869,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     focus,
     fitView: () => focus(focusId, mode, activeFloorId),
     setAutomation: (state?: AutomationState) => {
+      hasSimulation = !!state && (state.totes.length > 0 || state.robots.length > 0);
       wake();
       world.setAutomation(state);
       renderer.shadowMap.needsUpdate = true;

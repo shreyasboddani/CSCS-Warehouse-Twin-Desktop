@@ -6,6 +6,7 @@ import { NumberInput } from "./app/NumberInput";
 import { squareFeet, feet, meters, formatFeet } from "./domain/units";
 import { DraftList } from "./app/DraftList";
 import { AutomationPanel } from "./app/AutomationPanel";
+import { hasParcelDemo } from "./domain/automation";
 import type { DesignDraft, DraftInput } from "./domain/drafts";
 import { DesktopHome } from "./app/DesktopHome";
 import { Landing } from "./app/Landing";
@@ -1597,6 +1598,8 @@ function Twin({ preview = false }: { preview?: boolean }) {
     type: Operation["type"];
   } | null>(null);
   const [packagingRecord, setPackagingRecord] = useState<OperationalRecord | null>(null);
+  const [rehearsal, setRehearsal] = useState(0);
+  const [focusAutomation, setFocusAutomation] = useState(false);
   const modelExporter = useRef<(() => Promise<Blob>) | null>(null);
   const [expanded, setExpanded] = useState(false),
     [exporting, setExporting] = useState(false);
@@ -1715,6 +1718,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
     pageCount - 1,
   );
   function visit(next: Zone | "all") {
+    setFocusAutomation(false);
     setAisleView(false);
     setZone(next);
     setSelected("");
@@ -1787,6 +1791,17 @@ function Twin({ preview = false }: { preview?: boolean }) {
         </div>
         <div className="actions">
           <a className="button secondary small" href="#inventory">Find inventory</a>
+          {!preview && hasParcelDemo(warehouse.config) && (
+            <button className="button small" onClick={() => {
+              setSelected("");
+              setAisleView(false);
+              setTour(false);
+              setMode("orbit");
+              setFocusAutomation(true);
+              setRehearsal((value) => value + 1);
+              document.getElementById("warehouse-viewport")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}>Run parcel demo</button>
+          )}
           {!preview && (
             <>
               <button
@@ -1864,7 +1879,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
             <div className="segmented" role="group" aria-label="Camera view">
               <button className={aisleView && !selected ? "active" : ""} aria-pressed={aisleView && !selected}
                 onClick={() => {
-                  setSelected(""); setZone("all"); setMode("orbit"); setAisleView(true); setTour(false);
+                  setSelected(""); setZone("all"); setMode("orbit"); setAisleView(true); setTour(false); setFocusAutomation(false);
                 }}>
                 Aisle view
               </button>
@@ -1875,7 +1890,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
                   aria-pressed={mode === m && (!aisleView || !!selected)}
                   onClick={() => {
                     if (m === "orbit" && aisleView) setSelected("");
-                    setAisleView(false); setMode(m);
+                    setAisleView(false); setMode(m); setFocusAutomation(false);
                   }}
                 >
                   {label}
@@ -1907,7 +1922,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
             records={warehouse.records}
             itemMaster={warehouse.itemMaster}
             selected={selected}
-            focus={aisleView ? "aisle-view" : zone === "all" ? undefined : zone}
+            focus={focusAutomation ? "automation-line" : aisleView ? "aisle-view" : zone === "all" ? undefined : zone}
             initialQuality={preview && isDesktop ? "studio" : "auto"}
             mode={mode}
             onSelect={setSelected}
@@ -1964,6 +1979,13 @@ function Twin({ preview = false }: { preview?: boolean }) {
           )}
           {!!occupiedLocations.size && (zone === "all" || zone === "storage") && (
             <span className="carton-legend"><i /> Stock without a rendered carton</span>
+          )}
+          {focusAutomation && warehouse.automation && (
+            <aside className="simulation-hud" aria-label="Parcel demo status">
+              <a href="#automation-lab">Automation lab ↘</a>
+              <span>{warehouse.automation.totes.filter((parcel) => parcel.status === "Delivered").length} delivered</span>
+              <span>{warehouse.automation.elapsed.toFixed(0)} s</span>
+            </aside>
           )}
           <div className="viewport-footer">
             <span>
@@ -2215,7 +2237,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
         onEdit={preview ? undefined : (r) => { const location = locationById.get(r.locationId); if (location) setEditor({ location, record: r }); }}
         onAdd={preview ? undefined : () => { const location = layout.locations.find((l) => l.zone === "storage"); if (location) setEditor({ location }); }}
       />
-      {!preview && <AutomationPanel warehouse={warehouse} onChange={setWarehouse} />}
+      {!preview && <AutomationPanel key={warehouse.id} warehouse={warehouse} onChange={setWarehouse} rehearsal={rehearsal} />}
       <OperationsOverview
         summary={summary}
         onSelect={(id) => {

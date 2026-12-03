@@ -488,3 +488,22 @@
     background: #f1f6ff;
   }
 }
+
+.desktop-client .simulation-hud {
+  position: absolute;
+  z-index: 4;
+  right: 14px;
+  bottom: 61px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 12px;
+  color: #183966;
+  background: #f6faffed;
+  border: 1px solid #ffffffce;
+  border-radius: 12px;
+  box-shadow: 0 5px 22px #1b385739;
+  font-size: 12px;
+}
+.desktop-client .simulation-hud a { color: #225cbe; font-weight: 650; }

@@ -16,6 +16,7 @@
     "server",
     "desktop/server.ts",
     "scripts/database.ts",
+    "scripts/seed-operations-demo.ts",
     "tests",
     "src/domain/warehouse.ts"
   ]

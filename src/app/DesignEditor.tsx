@@ -30,6 +30,8 @@ import {
   populateArea,
   distributeModules,
   mobileRobots,
+  parcelStages,
+  parcelStageNames,
 } from "../domain/design";
 import type {
   Design,
@@ -1648,6 +1650,25 @@ export function DesignEditor({
                         </p>
                       </>
                     )}
+                    <label>Parcel station role
+                      <select value={module.parcelStage || ""} onChange={(e) =>
+                        updateModule({ parcelStage: (e.target.value || undefined) as DesignModule["parcelStage"] })}>
+                        <option value="">Standard equipment</option>
+                        {parcelStages.map((stage) => <option key={stage} value={stage}>{parcelStageNames[stage]}</option>)}
+                      </select>
+                    </label>
+                    {module.parcelStage === "divert" && ([
+                      ["exceptionTargetId", "Unreadable-label destination"],
+                      ["irregularTargetId", "Oversize destination"],
+                    ] as const).map(([field, title]) => (
+                      <label key={field}>{title}
+                        <select value={module[field] || ""} onChange={(e) => updateModule({ [field]: e.target.value || undefined })}>
+                          <option value="">Default destination</option>
+                          {floor.modules.filter((item) => item.id !== module.id).map((item) =>
+                            <option key={item.id} value={item.id}>{item.label}</option>)}
+                        </select>
+                      </label>
+                    ))}
                     <label>
                       Source module
                       <select
