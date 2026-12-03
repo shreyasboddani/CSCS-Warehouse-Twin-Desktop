@@ -1580,6 +1580,20 @@ function Twin({ preview = false }: { preview?: boolean }) {
   const [directoryPage, setDirectoryPage] = useState({ key: "", index: 0 });
   const [capacityLocation, setCapacityLocation] = useState<string | null>(null);
   const [workflow, setWorkflow] = useState<"import" | "mappings" | null>(null);
+  const [search, setSearch] = useSearchParams();
+  const requestedData = preview ? null : search.get("data");
+  const activeWorkflow = workflow || (
+    requestedData === "mappings" ? "mappings" :
+    requestedData === "inventory" || requestedData === "item-master" ? "import" : null
+  );
+  function closeWorkflow() {
+    setWorkflow(null);
+    if (requestedData) {
+      const next = new URLSearchParams(search);
+      next.delete("data");
+      setSearch(next, { replace: true });
+    }
+  }
   const [operation, setOperation] = useState<{
     record: OperationalRecord;
     type: Operation["type"];
@@ -2460,17 +2474,18 @@ function Twin({ preview = false }: { preview?: boolean }) {
           onSaved={setWarehouse}
         />
       )}
-      {workflow === "import" && (
+      {activeWorkflow === "import" && (
         <CsvImport
           warehouse={warehouse}
-          onClose={() => setWorkflow(null)}
+          initialMode={requestedData === "item-master" ? "item-master" : "inventory"}
+          onClose={closeWorkflow}
           onSaved={setWarehouse}
         />
       )}
-      {workflow === "mappings" && (
+      {activeWorkflow === "mappings" && (
         <LocationMappings
           warehouse={warehouse}
-          onClose={() => setWorkflow(null)}
+          onClose={closeWorkflow}
           onSaved={setWarehouse}
         />
       )}
@@ -2549,43 +2564,49 @@ function Activity() {
   );
 }
 function Connections() {
+  const warehouses = useSession((session) => session.warehouses);
+  const refresh = useSession((session) => session.refresh);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void refresh().catch((error) => setError(errorText(error)));
+  }, [refresh]);
   return (
     <div className="page">
       <header className="page-heading">
         <div>
-          <span className="eyebrow">OPERATIONAL CONTEXT</span>
-          <h1>Connections</h1>
-          <p>Bring your system of record into your spatial workspace.</p>
+          <h1>CSCS data</h1>
+          <p>Map locations, import Item Master dimensions, and load inventory by address.</p>
         </div>
       </header>
-      <article className="connection-card">
-        <div className="connection-logo">SCOTI™</div>
-        <span className="pill">NOT CONNECTED</span>
-        <h2>Your warehouse, with SCOTI context.</h2>
-        <p>
-          Inventory, receiving, packing, and shipment data can be mapped to
-          stable warehouse locations once an approved SCOTI interface and field
-          mapping are available.
-        </p>
-        <div className="info-box">
-          <strong>Import CSCS exports into a warehouse</strong>
-          <p>Upload Item Master dimensions and inventory quantities, map external addresses, and include optional links back to the CSCS screens.</p>
-        </div>
-        <h3>What is needed to enable a connection</h3>
-        <ol>
-          <li>
-            An approved API or export format from your SCOTI administrator.
-          </li>
-          <li>A mapping between SCOTI location IDs and warehouse addresses.</li>
-          <li>
-            Authentication, synchronization rules, and an agreed source of
-            truth.
-          </li>
-        </ol>
-        <Link className="button secondary" to="/app">
-          Open your warehouses <Icon name="arrow" />
-        </Link>
-      </article>
+      {error && <Notice>{error}</Notice>}
+      <section className="connection-card connection-overview">
+        <h2>SCOTI</h2>
+        <span className="pill">CSV import</span>
+        <p>Include the HTTPS links to your Item Master and inventory records in the CSV. They open from the bin inspector.</p>
+        <small>Live sync requires the approved SCOTI API, authentication, and field mapping.</small>
+      </section>
+      <div className="connection-warehouses">
+        {warehouses.map((warehouse) => {
+          const route = "/app/warehouses/" + warehouse.id;
+          const lastImport = warehouse.events.findLast((event) => event.action === "CSV imported");
+          return (
+            <article className="connection-card" key={warehouse.id}>
+              <h2>{warehouse.config.name}</h2>
+              <dl className="connection-metrics">
+                <div><dt>Location mappings</dt><dd>{warehouse.config.locationMappings?.length || 0}</dd></div>
+                <div><dt>Item Master entries</dt><dd>{warehouse.itemMaster?.length || 0}</dd></div>
+                {lastImport && <div><dt>Last CSV import</dt><dd>{new Date(lastImport.at).toLocaleDateString()}</dd></div>}
+              </dl>
+              <div className="actions">
+                <Link className="button secondary small" to={route + "?data=mappings"}>Map location IDs</Link>
+                <Link className="button secondary small" to={route + "?data=item-master"}>Import Item Master</Link>
+                <Link className="button small" to={route + "?data=inventory"}>Import inventory</Link>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {!warehouses.length && !error && <Link className="button" to="/app">Open warehouses <Icon name="arrow" /></Link>}
     </div>
   );
 }

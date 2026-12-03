@@ -28,11 +28,11 @@ Add the following repository Actions secrets using the publisher's signing crede
 
 **Explore the example** opens directly inside a stocked aisle in Studio detail. The example uses labeled fictional inventory and includes empty locations to demonstrate inspection. Template and custom layouts use the same Blender-modeled rack parts, pallet, forklift, carton and high-bay fixtures. The geometry retains dimensions and orientation from the floor plan.
 
-Warehouse surfaces use 4K concrete color and normal maps, layered cladding with a separate precast base, clipped slab joints, and an HDR warehouse environment. Set Graphics to **Performance** for large scenes. The bundled model library can be downloaded from the workspace export controls and opened in Blender. See [asset credits](public/materials/ATTRIBUTION.md).
+Warehouse surfaces use 4K concrete color and normal maps, layered cladding with a separate precast base, clipped slab joints, and an HDR warehouse environment. Studio detail adds welded-wire decking, powder-coat texture and embossed carton fibers. Set Graphics to **Performance** for large scenes. The bundled model library can be downloaded from the workspace export controls and opened in Blender. See [asset credits](public/materials/ATTRIBUTION.md).
 
 ## Import inventory and Item Master
 
-1. Open a warehouse and map external address codes under **Map locations**. A mapped code resolves to its aisle, rack face, bay, level and bin.
+1. Open **Connections → CSCS data**, choose a warehouse, and select **Map location IDs**. A mapped code resolves to its aisle, rack face, bay, level and bin.
 2. Open **Import inventory / Item Master**, choose **Item Master**, and download its CSV template. Include the exact SKU and inventory unit, product name, width, depth, height and dimension unit. The dimensions must describe one unit of the inventory quantity, for example one case. Accepted dimension units are `mm`, `cm`, `m`, `in` and `ft`.
 3. Choose **Inventory & records** and download the short inventory template or the full operational-record template. Keep inventory record IDs stable across exports, and include quantity zero for depleted records. The importer updates listed IDs and retains other records. Review the preview before confirming.
 4. To open the source screens from the inspector, include optional HTTPS `itemMasterUrl` and `inventoryUrl` columns in the corresponding exports. Live SCOTI synchronization requires the approved API, authentication details, and a confirmed field mapping.

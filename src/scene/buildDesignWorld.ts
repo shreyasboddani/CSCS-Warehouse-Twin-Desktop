@@ -396,7 +396,7 @@ export function buildDesignWorld({
           const x = side * (m.aisleWidth / 2 + 0.6),
             height = m.levels * 1.25 + 0.3;
           const detailed = modeled && addRackModels(modeled.equipment, g, {
-            x, z: 0, bays: m.bays, height, levels: m.levels, beamY: 0.3,
+            x, z: 0, bays: m.bays, height, levels: m.levels, beamY: 0.3, deckOffset: -0.077,
           });
           if (!detailed) for (let b = 0; b <= m.bays; b++)
             for (const dx of [-0.57, 0.57]) {
@@ -408,7 +408,7 @@ export function buildDesignWorld({
             const y = level * 1.25 + 0.3;
             if (!detailed) for (const dx of [-0.58, 0.58])
               box(g, x + dx, y, 0, 0.08, 0.1, m.bays * 2.4, beam);
-            box(g, x, y - 0.03, 0, 1.05, 0.03, m.bays * 2.4, steel);
+            if (!detailed) box(g, x, y - 0.03, 0, 1.05, 0.03, m.bays * 2.4, steel);
           }
         }
 

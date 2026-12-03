@@ -69,18 +69,26 @@ export function PhotoEditor({ warehouseId, value, onChange, onBusy }: {
 }
 
 /** A small suggestion list replaces a native select with hundreds of thousands of option nodes. */
-export function LocationPicker({ layout, value, zones, onChange }: {
-  layout: Layout; value: string; zones: string[]; onChange: (id: string) => void;
+export function LocationPicker({ layout, value, zones, label = "Location", onChange }: {
+  layout: Layout; value: string; zones: string[]; label?: string; onChange: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
   const matches = useMemo(() => searchLocations(layout, deferred, zones), [layout, deferred, zones]);
   return <div className="location-picker">
-    <span>Location</span>
+    <span>{label}</span>
     <code>{value || "Choose a location"}</code>
-    <input type="search" aria-label="Find a record location" placeholder="Search aisle, bin or dock address"
+    <input type="search" aria-label={label === "Location" ? "Find a record location" : "Find a " + label.toLowerCase()} placeholder="Search aisle, bin or dock address"
       value={query} onChange={(e) => setQuery(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (matches[0]) { onChange(matches[0].id); setQuery(""); } } }} />
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        const [location] = searchLocations(layout, query, zones, 1);
+        if (location) {
+          onChange(location.id);
+          setQuery("");
+        }
+      }} />
     <details open={query ? true : undefined}>
       <summary>{query ? "Matching locations" : "Choose a different location"}</summary>
       <div className="location-suggestions">

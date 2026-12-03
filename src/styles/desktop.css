@@ -177,3 +177,16 @@
   .desktop-client .viewport .scene-quality-control,
   .desktop-client .inspector { backdrop-filter: none; background: #f8fbfc; }
 }
+
+.desktop-client .connection-overview { max-width: none; }
+.desktop-client .connection-overview h2 { display: inline-block; margin-right: 12px; }
+.desktop-client .connection-warehouses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(375px, 100%), 1fr));
+  gap: 16px;
+  margin-block: 20px;
+}
+.desktop-client .connection-warehouses .connection-card { width: auto; max-width: none; margin: 0; }
+.desktop-client .connection-metrics { display: flex; gap: 24px; flex-wrap: wrap; margin: 20px 0; }
+.desktop-client .connection-metrics dt { font-size: 11px; color: #526572; }
+.desktop-client .connection-metrics dd { margin: 4px 0 0; font-size: 19px; font-weight: 620; }

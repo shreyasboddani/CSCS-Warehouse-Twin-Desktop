@@ -1,7 +1,8 @@
+import { LocationPicker } from "./InventoryExplorer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./service";
-import { generateLayout, validateRecordSet } from "../domain/warehouse";
+import { generateLayout, validateRecordSet, zones } from "../domain/warehouse";
 import type { Warehouse, OperationalRecord } from "../domain/warehouse";
 import { importCsv, importItemMaster, inventorySample, itemMasterSample, sampleCsv } from "../domain/csv";
 import { formatFeet } from "../domain/units";
@@ -356,8 +357,10 @@ export function ArchivedWarehouses({
     </section>
   );
 }
-export function CsvImport({ warehouse, onClose, onSaved }: Props) {
-  const [mode, setMode] = useState<"inventory" | "item-master">("inventory");
+export function CsvImport({ warehouse, onClose, onSaved, initialMode = "inventory" }: Props & {
+  initialMode?: "inventory" | "item-master";
+}) {
+  const [mode, setMode] = useState(initialMode);
   const [csv, setCsv] = useState("");
   const [filename, setFilename] = useState("");
   const [error, setError] = useState("");
@@ -521,13 +524,14 @@ export function LocationMappings({ warehouse, onClose, onSaved }: Props) {
     <Modal title="Map external location IDs" onClose={onClose}>
       <p className="subtle">
         Link an export ID to an exact twin location. CSV imports resolve these
-        aliases automatically. SCOTI is not connected yet.
+        aliases automatically.
       </p>
       <form
         className="mapping-add"
         onSubmit={(e) => {
           e.preventDefault();
           if (
+            !location ||
             !external.trim() ||
             mappings.some((m) => m.externalId === external.trim())
           ) {
@@ -552,19 +556,8 @@ export function LocationMappings({ warehouse, onClose, onSaved }: Props) {
             placeholder="ERP-BIN-001"
           />
         </label>
-        <label>
-          Twin location
-          <select
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          >
-            {layout.locations.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.code} · {l.zone}
-              </option>
-            ))}
-          </select>
-        </label>
+        <LocationPicker layout={layout} value={location} zones={zones.map((zone) => zone.id)}
+          label="Twin location" onChange={setLocation} />
         <button className="button small">
           Add mapping
         </button>

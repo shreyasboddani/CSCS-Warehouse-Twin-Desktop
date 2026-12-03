@@ -649,7 +649,7 @@ export function buildWarehouseWorld({
           rack.length,
           m.orange,
         );
-      box(
+      if (!detailed) box(
         rackGroup,
         rack.x,
         y + 0.045,

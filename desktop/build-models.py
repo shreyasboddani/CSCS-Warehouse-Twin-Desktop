@@ -180,6 +180,27 @@ for child in objects:
     child.parent = forklift
 
 
+def apply_grain(material, label, height, strength):
+    dy, dx = np.gradient(height.astype(np.float32))
+    normals = np.stack((-dx * strength, -dy * strength, np.ones_like(dx)), axis=2)
+    normals /= np.linalg.norm(normals, axis=2, keepdims=True)
+    pixels = np.ones((*height.shape, 4), dtype=np.float32)
+    pixels[..., :3] = normals * .5 + .5
+    image = bpy.data.images.new(label, height.shape[1], height.shape[0], alpha=False)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(pixels.reshape(-1))
+    image.pack()
+    shader = material.node_tree
+    texture = shader.nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    normal = shader.nodes.new("ShaderNodeNormalMap")
+    shader.links.new(texture.outputs["Color"], normal.inputs["Color"])
+    shader.links.new(normal.outputs["Normal"], shader.nodes.get("Principled BSDF").inputs["Normal"])
+
+
+apply_grain(cardboard, "Visible corrugated-paper grain", noise[:, :, 0], 2.5)
+
+
 def assemble(name, draw):
     start = len(objects)
     group = bpy.data.objects.new(name, None)
@@ -220,6 +241,18 @@ def rack_beam():
         box("Hooked beam connector", (.043, y, -.008), (.031, .11, .162), beam_paint, .005)
         for z in (-.055, .034):
             tube("Beam safety locking pin", (.053, y, z), (.065, y, z), .010, zinc, 10)
+
+
+def rack_deck():
+    # Wire mesh allows a view through unloaded shelves; reinforcement sits below the wire.
+    for x in np.linspace(-.50, .50, 15):
+        tube("Longitudinal deck wire", (x, -1.155, .056), (x, 1.155, .056), .0042, zinc, 6)
+    for y in np.linspace(-1.155, 1.155, 27):
+        tube("Cross-welded deck wire", (-.503, y, .061), (.503, y, .061), .0036, zinc, 6)
+    for y in (-.84, -.28, .28, .84):
+        box("Deck support channel", (0, y, .021), (1.058, .067, .059), rack_core, .004)
+    for x in (-.516, .516):
+        box("Folded deck edge", (x, 0, .038), (.033, 2.32, .050), zinc, .003)
 
 
 def rack_guard():
@@ -269,6 +302,11 @@ def timber_pallet():
 upright = assemble("RackUpright", rack_upright)
 beam = assemble("RackBeam", rack_beam)
 guard = assemble("RackGuard", rack_guard)
+deck = assemble("RackDeck", rack_deck)
+fy, fx = np.mgrid[0:1024, 0:1024]
+powdercoat = rng.normal(0, .024, fy.shape) + np.sin(fx * 2.2 + np.sin(fy * .034)) * .016
+apply_grain(rack_paint, "Powder-coated rack microtexture", powdercoat, 1.5)
+apply_grain(beam_paint, "Powder-coated beam microtexture", powdercoat, 1.07)
 pallet = assemble("TimberPallet", timber_pallet)
 
 diffuser = material("LED opal diffuser", (.78, .87, 1.0), .33, glow=2.3)
@@ -295,6 +333,7 @@ if output := os.environ.get("WAREHOUSE_MODEL_SOURCE"):
     upright.location = (-2.15, -1.4, 0)
     beam.location = (-3.1, -1.4, .7)
     guard.location = (-2.1, -.6, 0)
+    deck.location = (-4.1, -1.4, 0)
     pallet.location = (1.8, .3, 0)
     luminaire.location = (1.4, -1.4, .55)
     cable.location = (2.8, -1.4, 0)

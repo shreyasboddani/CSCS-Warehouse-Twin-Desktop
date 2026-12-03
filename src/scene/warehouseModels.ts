@@ -1,7 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-const modelNames = ["ElectricForklift", "RackUpright", "RackBeam", "RackGuard", "TimberPallet", "HighBayLight", "SuspensionCable"] as const;
+const modelNames = ["ElectricForklift", "RackUpright", "RackBeam", "RackDeck", "RackGuard", "TimberPallet", "HighBayLight", "SuspensionCable"] as const;
 type ModelName = typeof modelNames[number];
 export type SurfaceMaps = { map: T.Texture; normalMap: T.Texture; roughnessMap: T.Texture };
 export type WarehouseModels = {
@@ -137,12 +137,13 @@ export function renderModels(assets: WarehouseModels, resources: Resources, fini
 }
 
 export function addRackModels(equipment: Map<ModelName, T.Group>, parent: T.Group, rack: {
-  x: number; z: number; bays: number; height: number; levels: number; beamY: number;
+  x: number; z: number; bays: number; height: number; levels: number; beamY: number; deckOffset?: number;
 }) {
   const upright = equipment.get("RackUpright");
   const beam = equipment.get("RackBeam");
+  const deck = equipment.get("RackDeck");
   const guard = equipment.get("RackGuard");
-  if (!upright || !beam || !guard) return false;
+  if (!upright || !beam || !guard || !deck) return false;
   for (const side of [-1, 1]) {
     const x = rack.x + side * 0.58;
     for (let b = 0; b <= rack.bays; b++) {
@@ -165,6 +166,14 @@ export function addRackModels(equipment: Map<ModelName, T.Group>, parent: T.Grou
         part.rotation.y = side === 1 ? 0 : Math.PI;
         parent.add(part);
       }
+    }
+  }
+  for (let level = 0; level < rack.levels; level++) {
+    for (let b = 0; b < rack.bays; b++) {
+      const shelf = deck.clone();
+      shelf.position.set(rack.x, rack.beamY + (rack.deckOffset || 0) + level * 1.25,
+        rack.z + (b + 0.5 - rack.bays / 2) * 2.4);
+      parent.add(shelf);
     }
   }
   return true;
