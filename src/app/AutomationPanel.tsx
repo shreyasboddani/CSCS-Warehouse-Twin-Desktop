@@ -1,65 +1,73 @@
 import { formatFeet } from "../domain/units";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./service";
 import { mobileRobots } from "../domain/design";
 import { hasParcelDemo, runsParcelFlow } from "../domain/automation";
 import type { AutomationCommand } from "../domain/automation";
 import type { Warehouse } from "../domain/warehouse";
 
+export type SimulationUpdate = Pick<Warehouse, "id" | "version" | "updatedAt" | "automation"> &
+  Partial<Pick<Warehouse, "events">>;
+
 export function AutomationPanel({
   warehouse,
   onChange,
+  onSimulation,
   rehearsal,
 }: {
   warehouse: Warehouse;
   onChange: (warehouse: Warehouse) => void;
+  onSimulation: (simulation: SimulationUpdate) => void;
   rehearsal?: number;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [priority, setPriority] = useState(3);
-  const modules =
-    warehouse.config.design?.floors.flatMap((f) =>
-      f.modules
-        .filter((m) =>
-          mobileRobots.includes(m.kind as (typeof mobileRobots)[number]),
-        )
-        .map((m) => ({ ...m, floorName: f.name })),
-    ) || [];
+  const { modules, conveyors, fixturesById } = useMemo(() => {
+    const fixtures = warehouse.config.design?.floors.flatMap((f) =>
+      f.modules.map((m) => ({ ...m, floorName: f.name }))) ?? [];
+    return {
+      modules: fixtures.filter((m) => mobileRobots.includes(m.kind as (typeof mobileRobots)[number])),
+      conveyors: fixtures.filter(runsParcelFlow),
+      fixturesById: new Map(fixtures.map(fixture => [fixture.id, fixture])),
+    };
+  }, [warehouse.config.design]);
   const state = warehouse.automation;
-  const fixtures =
-    warehouse.config.design?.floors.flatMap((f) =>
-      f.modules.map((m) => ({ ...m, floorName: f.name })),
-    ) || [];
-  const conveyors = fixtures.filter(runsParcelFlow);
   const [toteLabel, setToteLabel] = useState("Test tote");
   const [parcelType, setParcelType] = useState<"standard" | "no-read" | "irregular">("standard");
   const [correctedCode, setCorrectedCode] = useState("");
   const [playing, setPlaying] = useState(false);
   const inFlight = useRef(false);
-  async function command(command: AutomationCommand) {
-    if (inFlight.current) return;
+  const pending = useRef<AutomationCommand | null>(null);
+  const revision = useRef(warehouse.version);
+  async function command(command: AutomationCommand, automatic = false) {
+    if (inFlight.current) {
+      if (!automatic) pending.current = command;
+      return;
+    }
     inFlight.current = true;
-    setBusy(true);
-    setError("");
+    if (!automatic) {
+      setBusy(true);
+      setError("");
+    }
     try {
-      const result = await api<{ warehouse: Warehouse }>(
-        `/warehouses/${warehouse.id}/automation`,
+      const result = await api<{ simulation: SimulationUpdate }>(
+        `/warehouses/${warehouse.id}/automation?response=simulation`,
         "POST",
-        { version: warehouse.version, command },
+        { version: Math.max(warehouse.version, revision.current), command },
       );
-      onChange({
-        ...result.warehouse,
-        config: warehouse.config,
-        records: warehouse.records,
-      });
+      revision.current = result.simulation.version;
+      onSimulation(result.simulation);
       if (command.type === "demo-run") setPlaying(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Simulation command failed.");
       setPlaying(false);
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      if (!automatic) setBusy(false);
+      const next = pending.current;
+      pending.current = null;
+      if (next) void nextStep.current(next);
     }
   }
   const nextStep = useRef(command);
@@ -70,7 +78,7 @@ export function AutomationPanel({
     state.robots.some((robot) => robot.charging));
   useEffect(() => {
     if (!playing || !canPlay || !hasWork) return;
-    const timer = window.setInterval(() => void nextStep.current({ type: "step", seconds: 1 }), 1000);
+    const timer = window.setInterval(() => void nextStep.current({ type: "step", seconds: 1 }, true), 1000);
     return () => window.clearInterval(timer);
   }, [playing, canPlay, hasWork]);
   const requested = useRef(0);
@@ -261,6 +269,11 @@ export function AutomationPanel({
                 <span>{modules.find((r) => r.id === m.robotId)?.label}</span>
                 <span>Priority {m.priority}</span>
                 <strong>{m.status}</strong>
+                {m.load && (
+                  <small>{m.load.droppedAt !== undefined ? "Load delivered" :
+                    m.load.pickedAt !== undefined ? "Carrying load" : "Awaiting pickup"} ·{" "}
+                    {fixturesById.get(m.load.targetId)?.label}</small>
+                )}
                 {["Running", "Queued"].includes(m.status) && (
                   <button
                     disabled={busy}
@@ -304,7 +317,7 @@ export function AutomationPanel({
                     <strong>{m.label}</strong>
                     <small>
                       {m.floorName} · {m.kind} →{" "}
-                      {fixtures.find((f) => f.id === m.targetId)?.label ||
+                      {(m.targetId && fixturesById.get(m.targetId)?.label) ||
                         "Destination not set"}
                     </small>
                     <p>
@@ -370,7 +383,7 @@ export function AutomationPanel({
                     <code>{t.id.slice(0, 8)}</code>
                     <span>
                       {t.label} ·{" "}
-                      {fixtures.find((m) => m.id === t.equipmentId)?.label}
+                      {fixturesById.get(t.equipmentId)?.label}
                       {t.parcel && ` · ${t.parcel.read}`}
                       {t.parcel?.route && ` · ${t.parcel.route}`}
                     </span>

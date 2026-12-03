@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { designWalkable, mobileRobots, robotClearance } from "./design.js";
 import type { DesignModule, DesignPoint } from "./design.js";
+import { parcelHandoff, parcelPathLength, parcelTurn } from "./parcelRouting.js";
 import type { WarehouseConfig } from "./warehouse.js";
 
 export type RobotState = {
@@ -32,6 +33,14 @@ export type RouteMission = {
   progress: number;
   createdAt: number;
   completedAt?: number;
+  load?: {
+    sourceId: string;
+    targetId: string;
+    pickupWaypoint: number;
+    dropWaypoint: number;
+    pickedAt?: number;
+    droppedAt?: number;
+  };
 };
 export type AutomationState = {
   mode: "simulation";
@@ -52,12 +61,13 @@ export type AutomationState = {
     parcel?: { barcode: string; length: number; read: "Pending" | "Read" | "No read"; aligned?: boolean;
       capturedAt?: number; route?: "Standard" | "Exception" | "Irregular"; relabeled?: boolean };
     dwell?: number;
+    transfer?: { fromId: string; progress: number; length: number; terminal: boolean };
   }[];
 };
 export const conveyorKinds = ["belt", "roller", "sorter"];
 export function runsParcelFlow(module: DesignModule) {
   return conveyorKinds.includes(module.kind) || !!module.parcelStage &&
-    ["induct", "bag", "carousel", "palletize"].includes(module.parcelStage);
+    ["induct", "bag", "carousel", "pack", "palletize"].includes(module.parcelStage);
 }
 export function parcelLength(module: DesignModule) {
   return conveyorKinds.includes(module.kind) ? module.depth : 1;
@@ -318,6 +328,10 @@ export function applyAutomation(
         );
       const path = pathFor(spec.module),
         radius = robotClearance(spec.module);
+      const pickup = spec.floor.modules.find(m => m.id === spec.module.sourceId);
+      const drop = spec.floor.modules.find(m => m.id === spec.module.targetId);
+      const pickupWaypoint = pickup && nearestHandoff(pickup, spec.module.route, radius);
+      const dropWaypoint = drop && nearestHandoff(drop, spec.module.route, radius);
       for (let i = 1; i < path.length; i++) {
         const count = Math.max(
           1,
@@ -355,12 +369,22 @@ export function applyAutomation(
         segment: 0,
         progress: 0,
         createdAt: state.elapsed,
+        ...(pickup && drop && pickupWaypoint !== undefined && dropWaypoint !== undefined && pickupWaypoint < dropWaypoint
+          ? { load: { sourceId: pickup.id, targetId: drop.id, pickupWaypoint, dropWaypoint } } : {}),
       });
     }
     return state;
   }
   if (state.paused)
     throw new Error("Resume the simulation before advancing time.");
+  const connectedFloors = new Set(config.design!.floors.filter(f => f.modules.some(module => module.parcelStage === "turn")));
+  const turnLengths = new Map<string, number>();
+  for (const { module } of allModules.values()) {
+    const source = module.sourceId && allModules.get(module.sourceId);
+    if (module.parcelStage === "turn" && source)
+      turnLengths.set(module.id, parcelPathLength(parcelTurn(module, source.module)));
+  }
+  const equipmentById = new Map(state.equipment.map((equipment) => [equipment.id, equipment]));
   // Fixed 100 ms steps give deterministic, bounded movement and conservative traffic arbitration.
   for (let tick = 0; tick < command.seconds * 10; tick++) {
     state.elapsed = Math.round((state.elapsed + 0.1) * 10) / 10;
@@ -418,6 +442,8 @@ export function applyAutomation(
         continue;
       }
       mission.status = "Running";
+      if (mission.load && mission.segment === mission.load.pickupWaypoint)
+        mission.load.pickedAt ??= state.elapsed;
       const a = mission.path[mission.segment],
         b = mission.path[mission.segment + 1],
         length = distance(a, b);
@@ -463,6 +489,8 @@ export function applyAutomation(
           mission.progress = 0;
         }
       }
+      if (mission.load && mission.load.pickedAt !== undefined && mission.segment === mission.load.dropWaypoint)
+        mission.load.droppedAt ??= state.elapsed;
       if (mission.segment >= mission.path.length - 1) {
         mission.status = "Completed";
         mission.completedAt = state.elapsed;
@@ -470,7 +498,6 @@ export function applyAutomation(
       }
     }
     const activeTotes = state.totes.filter((tote) => tote.status !== "Delivered");
-    const equipmentById = new Map(state.equipment.map((equipment) => [equipment.id, equipment]));
     const byEquipment = new Map<string, typeof activeTotes>();
     for (const tote of activeTotes) {
       const line = byEquipment.get(tote.equipmentId) ?? [];
@@ -481,13 +508,38 @@ export function applyAutomation(
       const current = allModules.get(tote.equipmentId)!,
         equipment = equipmentById.get(tote.equipmentId)!;
       tote.reason = "";
+      if (tote.transfer) {
+        const transfer = tote.transfer;
+        if (equipment && !equipment.enabled) {
+          tote.status = "Waiting";
+          tote.reason = "Downstream conveyor paused.";
+          continue;
+        }
+        const speed = allModules.get(transfer.fromId)?.module.speed ?? 1;
+        transfer.progress = Math.min(transfer.length, transfer.progress + speed * .1);
+        tote.status = "Moving";
+        if (transfer.progress >= transfer.length) {
+          delete tote.transfer;
+          if (transfer.terminal) {
+            tote.status = "Delivered";
+            tote.reason = deliveryMessage(tote);
+          }
+        }
+        continue;
+      }
       if (!equipment.enabled) {
         tote.status = "Waiting";
         tote.reason = "Conveyor paused.";
         continue;
       }
       const station = current.module.parcelStage;
-      const length = parcelLength(current.module);
+      const isRoutedParcel = connectedFloors.has(current.floor);
+      const route = station === "divert" && tote.parcel
+        ? tote.parcel.length > .72 ? "Irregular" : tote.parcel.read === "No read" ? "Exception" : "Standard"
+        : undefined;
+      const length = turnLengths.get(current.module.id) ?? (isRoutedParcel &&
+        (route === "Exception" && current.module.exceptionTargetId || route === "Irregular" && current.module.irregularTargetId)
+          ? parcelLength(current.module) / 2 : parcelLength(current.module));
       const advanced = tote.progress + current.module.speed * 0.1;
       const line = byEquipment.get(tote.equipmentId)!;
       const lead = tote.parcel && line.find((other) => other !== tote && other.equipmentId === tote.equipmentId &&
@@ -510,23 +562,21 @@ export function applyAutomation(
       }
       if (tote.progress < length) continue;
       if (station === "align" && tote.parcel) tote.parcel.aligned = true;
-      const cycle = station === "palletize" ? 2.4 : station === "induct" || station === "carousel" ? 1.6 : station === "bag" ? 1.2 : 0;
+      const cycle = station === "palletize" ? 2.4 : station === "pack" ? 2 :
+        station === "induct" || station === "carousel" ? 1.6 : station === "bag" ? 1.2 : 0;
       if (cycle && (tote.dwell ?? 0) < cycle) {
         tote.dwell = (tote.dwell ?? 0) + .1;
         tote.status = "Waiting";
         tote.reason = station === "palletize" ? "Gripping and placing on pallet." :
-          station === "induct" ? "Capturing and placing parcel." : station === "carousel" ? "Indexing a tray." : "Grouping parcel into bag.";
+          station === "induct" ? "Capturing and placing parcel." : station === "carousel" ? "Indexing a tray." :
+            station === "pack" ? "Verifying order and sealing carton." : "Grouping parcel into bag.";
         continue;
       }
       let nextId = current.module.targetId;
-      if (station === "divert" && tote.parcel) {
-        if (tote.parcel.length > .72) {
-          nextId = current.module.irregularTargetId || nextId;
-          tote.parcel.route = "Irregular";
-        } else if (tote.parcel.read === "No read") {
-          nextId = current.module.exceptionTargetId || nextId;
-          tote.parcel.route = "Exception";
-        } else tote.parcel.route = "Standard";
+      if (route && tote.parcel) {
+        if (route === "Irregular") nextId = current.module.irregularTargetId || nextId;
+        if (route === "Exception") nextId = current.module.exceptionTargetId || nextId;
+        tote.parcel.route = route;
       }
       const destination = allModules.get(nextId || "");
       if (
@@ -552,6 +602,9 @@ export function applyAutomation(
         continue;
       }
       const next = equipmentById.get(destination.module.id);
+      const handoffLength = isRoutedParcel ? parcelPathLength(parcelHandoff(current.module, destination.module).path) : 0;
+      const transfer = handoffLength > .04
+        ? { fromId: current.module.id, progress: 0, length: handoffLength, terminal: !next } : undefined;
       if (next) {
         if (
           !next.enabled ||
@@ -572,20 +625,42 @@ export function applyAutomation(
         tote.equipmentId = next.id;
         tote.progress = 0;
         tote.dwell = undefined;
+        tote.transfer = transfer;
         tote.visited.push(next.id);
         const receiving = byEquipment.get(next.id) ?? [];
         receiving.push(tote);
         byEquipment.set(next.id, receiving);
       } else {
         tote.equipmentId = destination.module.id;
-        tote.status = "Delivered";
-        tote.reason = tote.parcel?.route === "Exception" ? "Held at exception station for label review."
-          : tote.parcel?.route === "Irregular" ? "Delivered to oversized-parcel handling."
-          : "Virtual tote delivered.";
+        tote.transfer = transfer;
+        if (!transfer) {
+          tote.status = "Delivered";
+          tote.reason = deliveryMessage(tote);
+        }
       }
     }
   }
   return state;
+}
+
+function deliveryMessage(tote: AutomationState["totes"][number]) {
+  return tote.parcel?.route === "Exception" ? "Held at exception station for label review."
+    : tote.parcel?.route === "Irregular" ? "Delivered to oversized-parcel handling."
+    : "Virtual tote delivered.";
+}
+
+function nearestHandoff(fixture: DesignModule, route: DesignPoint[], radius: number) {
+  if (!["staging", "pallet-buffer", "packing"].includes(fixture.kind)) return undefined;
+  let nearest: number | undefined;
+  let range = Math.hypot(fixture.width, fixture.depth) / 2 + radius + 1.75;
+  route.forEach((point, index) => {
+    const gap = distance(fixture, point);
+    if (gap < range) {
+      nearest = index;
+      range = gap;
+    }
+  });
+  return nearest;
 }
 
 export function hasParcelDemo(config: WarehouseConfig) {

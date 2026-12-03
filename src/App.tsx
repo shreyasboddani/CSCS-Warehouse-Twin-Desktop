@@ -6,6 +6,7 @@ import { NumberInput } from "./app/NumberInput";
 import { squareFeet, feet, meters, formatFeet } from "./domain/units";
 import { DraftList } from "./app/DraftList";
 import { AutomationPanel } from "./app/AutomationPanel";
+import type { SimulationUpdate } from "./app/AutomationPanel";
 import { hasParcelDemo } from "./domain/automation";
 import type { DesignDraft, DraftInput } from "./domain/drafts";
 import { DesktopHome } from "./app/DesktopHome";
@@ -1650,14 +1651,21 @@ function Twin({ preview = false }: { preview?: boolean }) {
   useEffect(() => {
     if (!preview) void load();
   }, [load, preview]);
+  const warehouseConfig = warehouse?.config;
+  const warehouseRecords = warehouse?.records;
+  const warehouseItems = warehouse?.itemMaster;
+  const updateSimulation = useCallback((simulation: SimulationUpdate) => {
+    setWarehouse(current => current?.id === simulation.id && current.version < simulation.version
+      ? { ...current, ...simulation } : current);
+  }, []);
   const overview = useMemo(() => {
-    if (!warehouse) return null;
-    const layout = generateLayout(warehouse.config);
+    if (!warehouseConfig || !warehouseRecords) return null;
+    const layout = generateLayout(warehouseConfig);
     const locationById = new Map(layout.locations.map((l) => [l.id, l]));
     const occupiedLocations = new Set<string>();
     const zoneCounts = new Map<Zone, number>();
     const recordsByLocation = new Map<string, OperationalRecord[]>();
-    for (const record of warehouse.records) {
+    for (const record of warehouseRecords) {
       if (isPhysicalStock(record)) occupiedLocations.add(record.locationId);
       const zone = locationById.get(record.locationId)?.zone;
       if (zone) zoneCounts.set(zone, (zoneCounts.get(zone) || 0) + 1);
@@ -1666,24 +1674,25 @@ function Twin({ preview = false }: { preview?: boolean }) {
       else recordsByLocation.set(record.locationId, [record]);
     }
     return { layout, locationById, occupiedLocations, zoneCounts, recordsByLocation,
-      summary: operationalSummary(warehouse), items: indexItemMaster(warehouse.itemMaster) };
-  }, [warehouse]);
+      summary: operationalSummary({ config: warehouseConfig, records: warehouseRecords }, undefined, layout),
+      items: indexItemMaster(warehouseItems) };
+  }, [warehouseConfig, warehouseRecords, warehouseItems]);
   const visibleLocations = useMemo(() => {
     const term = query.toLowerCase().trim();
     if (!overview || tab !== "locations") return [];
-    const matchingAliases = new Set((warehouse?.config.locationMappings || [])
+    const matchingAliases = new Set((warehouseConfig?.locationMappings || [])
       .filter((mapping) => mapping.externalId.toLowerCase().includes(term)).map((mapping) => mapping.locationId));
     return overview.layout.locations.filter((l) =>
       (zone === "all" || l.zone === zone) &&
       (occupancy === "all" || l.zone === "storage" && overview.occupiedLocations.has(l.id) === (occupancy === "occupied")) &&
       (matchingAliases.has(l.id) || (l.code + " " + l.label).toLowerCase().includes(term)),
     );
-  }, [warehouse, overview, query, zone, occupancy, tab]);
+  }, [warehouseConfig, overview, query, zone, occupancy, tab]);
   const visibleRecords = useMemo(() => {
-    if (!warehouse || !overview || tab !== "records") return [];
-    return searchRecords(warehouse.records, query).filter((r) =>
+    if (!warehouseRecords || !overview || tab !== "records") return [];
+    return searchRecords(warehouseRecords, query).filter((r) =>
       zone === "all" || overview.locationById.get(r.locationId)?.zone === zone);
-  }, [warehouse, overview, tab, query, zone]);
+  }, [warehouseRecords, overview, tab, query, zone]);
   if (!warehouse || !overview)
     return (
       <div className="page">
@@ -1706,7 +1715,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
   const packing = location?.zone === "storage" ? packCartons(physical.map((r) => ({
     item: items.get(itemKey(r.sku, r.unit)), quantity: r.quantity,
   })), storageBinSize(binCount)) : undefined;
-  const directoryKey = [warehouse.id, warehouse.version, zone, tab, query, occupancy].join(
+  const directoryKey = [warehouse.id, zone, tab, query, occupancy].join(
     "|",
   );
   const directoryCount =
@@ -2237,7 +2246,8 @@ function Twin({ preview = false }: { preview?: boolean }) {
         onEdit={preview ? undefined : (r) => { const location = locationById.get(r.locationId); if (location) setEditor({ location, record: r }); }}
         onAdd={preview ? undefined : () => { const location = layout.locations.find((l) => l.zone === "storage"); if (location) setEditor({ location }); }}
       />
-      {!preview && <AutomationPanel key={warehouse.id} warehouse={warehouse} onChange={setWarehouse} rehearsal={rehearsal} />}
+      {!preview && <AutomationPanel key={warehouse.id} warehouse={warehouse} onChange={setWarehouse}
+        onSimulation={updateSimulation} rehearsal={rehearsal} />}
       <OperationsOverview
         summary={summary}
         onSelect={(id) => {

@@ -202,8 +202,9 @@ export function createApplication(
     w: Warehouse,
     user: User,
     expectedVersion: number,
+    simulationOnly = false,
   ) {
-    const issue = validateRecordSet(w.records, w.config);
+    const issue = simulationOnly ? null : validateRecordSet(w.records, w.config);
     if (issue) throw new HttpError(422, issue);
     const updated = {
       ...w,
@@ -791,17 +792,19 @@ export function createApplication(
                 : "Simulation command rejected.",
             );
           }
-          warehouse.events.push(
-            event(
-              user,
-              warehouse.id,
-              "Simulation: " + body.command.type,
+          if (body.command.type !== "step") {
+            warehouse.events.push(event(
+              user, warehouse.id, "Simulation: " + body.command.type,
               "Local route simulation only. No inventory or hardware command issued.",
-            ),
-          );
-          json({
-            warehouse: await saveWarehouse(warehouse, user, body.version),
-          });
+            ));
+          }
+          const saved = await saveWarehouse(warehouse, user, body.version, true);
+          const compact = new URL(req.url || "/", "http://localhost").searchParams.get("response") === "simulation";
+          if (compact) {
+            const { id, version, updatedAt, automation, events } = saved;
+            json({ simulation: { id, version, updatedAt, automation,
+              ...(body.command.type !== "step" ? { events } : {}) } });
+          } else json({ warehouse: saved });
           return;
         }
         const match = pathname.match(

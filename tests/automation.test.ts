@@ -342,10 +342,27 @@ test("automation API persists state, isolates workspaces, guards revisions and r
         .records,
       [],
     );
+    const resumed = await request(
+      path + "/automation?response=simulation",
+      "POST",
+      { version: 2, command: { type: "pause", paused: false } },
+      user.cookie,
+    );
+    assert.equal(resumed.status, 200);
+    assert.equal(resumed.body.simulation.automation.paused, false);
+    const step = await request(
+      path + "/automation?response=simulation",
+      "POST",
+      { version: 3, command: { type: "step", seconds: 1 } },
+      user.cookie,
+    );
+    assert.equal(step.status, 200);
+    assert.deepEqual(Object.keys(step.body.simulation).sort(), ["automation", "id", "updatedAt", "version"]);
+    assert.equal(step.body.simulation.automation.elapsed, 1);
     const revised = await request(
       path,
       "PUT",
-      { version: 2, config: fixture() },
+      { version: 4, config: fixture() },
       user.cookie,
     );
     assert.equal(revised.status, 200);

@@ -28,57 +28,82 @@ export function createOperationsDemo(photoLink: (index: number) => string, nextI
   const equipment: DesignModule[] = [];
   const add = (...parameters: Parameters<typeof module>) => equipment.push(module(...parameters));
   for (let i = 1; i <= 6; i++)
-    add("aisle", "rack-" + i, "Storage aisle " + i, i, -29 + (i - 1) * 7, -9, { bays: 8, levels: 4, bins: 2 });
+    add("aisle", "rack-" + i, "Storage aisle " + i, i, -28 + (i - 1) * 7, -11.75,
+      { bays: 8, levels: 4, bins: 2 });
   for (let i = 1; i <= 3; i++) {
     add("inbound", "in-" + i, "Receiving dock " + i, i, -27 + (i - 1) * 6, -28.25);
     add("outbound", "out-" + i, "Dispatch dock " + i, i, 21 + (i - 1) * 6, 28.25, { rotation: 180 });
-    add("staging", "stg-" + i, "Inbound staging " + i, i, -27 + (i - 1) * 6, -23);
-    add("packing", "pack-" + i, "Packing station " + i, i, 17 + (i - 1) * 4, 16, { rotation: 180 });
+    add("staging", "stg-" + i, "Inbound staging " + i, i, -27 + (i - 1) * 6, -24.15, { rotation: 180 });
+    if (i > 1) add("packing", "pack-" + i, "Manual packing station " + i, i, 19.5 + (i - 1) * 4.5, 15.5, { rotation: 180 });
   }
-  add("returns", "returns", "Returns cage", 1, -35, -21);
-  add("quality", "exception", "Exception and relabel", 1, .5, 13.8, { parcelStage: "exception", sourceId: "exception-lane" });
-  add("quality", "irregular", "Irregulars · measure and weigh", 2, .5, 2.1, { parcelStage: "irregular", sourceId: "irregular-lane" });
-  add("staging", "ready", "Palletized freight to dispatch", 4, 16.4, 7, { sourceId: "palletize", rotation: 90 });
-  const line: Array<[DesignModule["kind"], string, string, number, number, DesignModule["parcelStage"]]> = [
-    ["robot-arm", "induct", "01  Robotic induction", -32, 3, "induct"],
-    ["belt", "singulate", "02  Singulator", -28.5, 4, "singulate"],
-    ["belt", "gap", "03  Gapper", -24.5, 4, "gap"],
-    ["roller", "align", "04  Side aligner", -21, 3, "align"],
-    ["belt", "scan", "05  Barcode scan tunnel", -17.5, 4, "scan"],
-    ["belt", "trunk-belt", "06  Belt conveyor", -12.5, 6, undefined],
-    ["belt", "eye", "07  Photo-eye zone", -8.5, 2, "photo-eye"],
-    ["roller", "accumulation", "08  Accumulation rollers", -4.5, 6, undefined],
-    ["sorter", "sorter", "09  Three-way divert", .5, 4, "divert"],
-    ["machine", "bag", "10  Smalls bagging", 4.5, 4, "bag"],
-    ["asrs", "carousel", "11  Tote carousel buffer", 8.5, 4, "carousel"],
-    ["robot-arm", "palletize", "12  Palletizing cell", 12.5, 4, "palletize"],
+  add("returns", "returns", "Returns cage", 1, -35.5, -24);
+  add("quality", "exception", "Exception and relabel", 1, -7.5, 15.15,
+    { parcelStage: "exception", sourceId: "exception-lane", rotation: 0, height: .9 });
+  add("quality", "irregular", "Irregulars · measure and weigh", 2, -7.5, -.68,
+    { parcelStage: "irregular", sourceId: "irregular-lane", rotation: 180, height: .9 });
+  add("staging", "ready", "Pallet buffer · Release to dispatch", 4, 13, 20,
+    { sourceId: "palletize", rotation: 0 });
+  const line: Array<[DesignModule["kind"], string, string, number, number, DesignModule["rotation"], number, DesignModule["parcelStage"]?]> = [
+    ["robot-arm", "induct", "Robotic induction", -35.5, -15.85, 0, 3.25, "induct"],
+    ["belt", "singulate", "Singulator", -35.5, -12, 0, 4, "singulate"],
+    ["belt", "gap", "Gapper", -35.5, -7.8, 0, 4, "gap"],
+    ["roller", "align", "Side aligner", -35.5, -4.05, 0, 3, "align"],
+    ["belt", "scan", "Barcode scan tunnel", -35.5, .05, 0, 4.8, "scan"],
+    ["roller", "west-turn", "West transfer table", -35.5, 4.5, 270, 3.6, "turn"],
+    ["belt", "trunk-belt", "Cross-aisle trunk conveyor", -26.35, 4.5, 270, 14.4],
+    ["belt", "eye", "Photo-eye zone", -17.95, 4.5, 270, 2, "photo-eye"],
+    ["roller", "accumulation", "Accumulation rollers", -13.7, 4.5, 270, 6],
+    ["sorter", "sorter", "Three-way divert", -7.5, 4.5, 270, 5.5, "divert"],
+    ["belt", "sort-feed", "Sorted parcel takeaway", 1.95, 4.5, 270, 12.9],
+    ["machine", "bag", "Smalls bagging station", 10.15, 4.5, 270, 3, "bag"],
+    ["roller", "south-turn", "Packing transfer table", 13, 4.5, 0, 2.5, "turn"],
+    ["asrs", "carousel", "Tote carousel and order buffer", 13, 8.25, 0, 4.5, "carousel"],
+    ["packing", "pack-1", "Pack and verify", 13, 12.35, 0, 3.3, "pack"],
+    ["robot-arm", "palletize", "Palletizing cell", 13, 16.3, 0, 4.2, "palletize"],
   ];
-  line.forEach(([kind, id, name, x, depth, parcelStage], i) => {
-    add(kind, id, name, 20 + i, x, 7, {
-      rotation: 270, width: kind === "belt" || kind === "roller" ? 1.05 : kind === "sorter" ? 1.65 : 2.36,
-      depth, height: kind === "asrs" ? 2.75 : kind === "robot-arm" ? 2.25 : kind === "machine" ? 1.18 : .9,
+  line.forEach(([kind, id, name, x, z, rotation, depth, parcelStage], i) => {
+    add(kind, id, name, id === "pack-1" ? 1 : 20 + i, x, z, {
+      rotation,
+      width: parcelStage === "turn" ? depth : kind === "belt" || kind === "roller" ? 1.05 :
+        kind === "sorter" ? 1.65 : 2.36,
+      depth, height: kind === "asrs" ? 2.75 : kind === "robot-arm" ? 2.25 : .9,
       speed: kind === "belt" || kind === "sorter" || kind === "roller" ? 1.65 : 1,
-      task: parcelStage === "divert" ? "sort" : parcelStage === "palletize" || parcelStage === "induct" ? "palletize" : "transport",
+      task: parcelStage === "divert" ? "sort" : "transport",
       parcelStage, sourceId: line[i - 1]?.[1], targetId: line[i + 1]?.[1] ?? "ready",
       ...(id === "sorter" ? { exceptionTargetId: "exception-lane", irregularTargetId: "irregular-lane" } : {}),
     });
   });
-  add("roller", "exception-lane", "Reject rollers", 41, .5, 10.3,
-    { depth: 4.7, height: .9, speed: 1.45, sourceId: "sorter", targetId: "exception" });
-  add("roller", "irregular-lane", "Oversize bypass", 42, .5, 3.97,
-    { rotation: 180, depth: 1.45, height: .9, speed: 1.45, sourceId: "sorter", targetId: "irregular" });
-  add("forklift", "fork", "Receiving electric forklift", 1, -33, -14);
-  add("pallet-buffer", "pallet-buffer", "AMR pickup pallet", 1, 21, -10);
-  add("charger", "charger-amr", "AMR charging dock", 1, 30, -16);
-  add("amr", "amr", "AMR 01 · replenishment", 1, 27.8, -16, { speed: 1.2, task: "replenish",
-    route: [{ x: 27.8, z: -16 }, { x: 27.8, z: -10 }, { x: 23.3, z: -10 }], targetId: "pallet-buffer" });
-  add("charger", "charger-agv", "AGV charging dock", 2, 34, -4);
-  add("agv", "agv", "AGV 02 · cross-dock", 2, 31.65, -4, { speed: 1.1, task: "transport",
-    route: [{ x: 31.65, z: -4 }, { x: 31.65, z: 4 }, { x: 23.1, z: 4 }] });
-  add("tugger", "tugger", "Tugger 03 · dispatch", 3, 36, 9, { speed: 1.3, task: "transport",
-    route: [{ x: 36, z: 9 }, { x: 36, z: 20 }, { x: 27, z: 20 }] });
-  add("humanoid", "humanoid", "Material handler · pick assist", 4, 16.5, -22, { speed: .65, task: "pick-assist",
-    route: [{ x: 16.5, z: -22 }, { x: 16.5, z: -16 }, { x: 13.8, z: -16 }] });
+  add("area", "receiving-zone", "Receiving and induction", 1, -25, -24.25, { width: 24, depth: 5.7, zone: "inbound" });
+  add("area", "sort-zone", "Scan and sort", 2, -23.75, 4.5, { width: 27, depth: 3.1, zone: "staging" });
+  add("area", "pack-zone", "Pack and palletize", 3, 18.6, 13.2, { width: 15, depth: 13, zone: "packing" });
+  add("area", "dispatch-zone", "Dispatch consolidation", 4, 27, 23.4, { width: 17, depth: 5.3, zone: "outbound" });
+  add("roller", "exception-lane", "Reject takeaway", 41, -7.5, 9.55,
+    { depth: 7.9, height: .9, speed: 1.45, sourceId: "sorter", targetId: "exception" });
+  add("roller", "irregular-lane", "Oversize bypass", 42, -7.5, 1.95,
+    { rotation: 180, depth: 2.9, width: 1.3, height: .9, speed: 1.45, sourceId: "sorter", targetId: "irregular" });
+  add("forklift", "fork", "Receiving electric forklift", 1, -32.65, -23.5, { rotation: 0 });
+  add("pallet-buffer", "pallet-buffer", "Replenishment drop point", 1, 11.35, -11.5);
+  add("pallet-buffer", "replenishment-pickup", "Replenishment pickup", 6, 27.15, -19);
+  add("charger", "charger-amr", "Replenishment charging dock", 1, 29, -16, { rotation: 270 });
+  add("amr", "amr", "AMR 01 · replenishment", 1, 27.15, -16, { speed: 1.2, task: "replenish", rotation: 90,
+    route: [{ x: 27.15, z: -16 }, { x: 21, z: -16 }, { x: 21, z: -11.5 }, { x: 13.65, z: -11.5 }],
+    sourceId: "replenishment-pickup", targetId: "pallet-buffer" });
+  add("pallet-buffer", "crossdock-pickup", "Inbound cross-dock pickup", 2, 32.5, -21.5);
+  add("pallet-buffer", "crossdock-drop", "Packing supply drop", 3, 31.5, 12);
+  add("charger", "charger-agv", "Cross-dock charging dock", 2, 37.5, -15, { rotation: 90 });
+  add("agv", "agv", "AGV 02 · cross-dock", 2, 34.7, -15, { speed: 1.35, task: "transport", rotation: 180,
+    route: [{ x: 34.7, z: -15 }, { x: 34.7, z: -18.6 }, { x: 32.5, z: -18.6 },
+      { x: 35.3, z: -18.6 }, { x: 35.3, z: 12 }, { x: 34.1, z: 12 }],
+    sourceId: "crossdock-pickup", targetId: "crossdock-drop" });
+  add("pallet-buffer", "outbound-buffer", "Dispatch load consolidation", 4, 27, 24.5);
+  add("tugger", "tugger", "Tugger 03 · dispatch", 3, 16.8, 20, { speed: 1.3, task: "transport", rotation: 270,
+    route: [{ x: 16.8, z: 20 }, { x: 27, z: 20 }, { x: 27, z: 21.45 }],
+    sourceId: "ready", targetId: "outbound-buffer" });
+  add("pallet-buffer", "pick-drop", "Picked orders · consolidation", 5, 2.5, -24);
+  add("pallet-buffer", "pick-face", "Pick-face tote handoff", 7, 11.7, -16, { width: 1.2, depth: 1.45 });
+  add("humanoid", "humanoid", "Material handler · pick assist", 4, 11.7, -19, { speed: .65, task: "pick-assist", rotation: 180,
+    route: [{ x: 11.7, z: -19 }, { x: 11.7, z: -24 }, { x: 4.4, z: -24 }],
+    sourceId: "pick-face", targetId: "pick-drop" });
   const config: WarehouseConfig = {
     ...defaultConfig, name: operationsDemoName, site: "Atlanta area · simulated inventory", width: 82, depth: 58, aisles: 6,
     bays: 8, levels: 4, bins: 2, packStations: 3, inboundDoors: 3, outboundDoors: 3, stagingLanes: 4,

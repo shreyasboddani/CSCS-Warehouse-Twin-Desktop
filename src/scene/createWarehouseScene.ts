@@ -463,9 +463,15 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         const bounds = new T.Box3();
         for (const item of fixtures) bounds.expandByPoint(new T.Vector3(item.x, walkElevation, item.z));
         bounds.expandByScalar(3.0);
-        const framed = frameFacility(bounds, aspect, "orbit", perspective.fov);
+        const framed = frameFacility(bounds, aspect, ortho ? mode : "orbit", perspective.fov);
         point.copy(framed.target);
         to = framed.position;
+        if (ortho) {
+          framedHeight = framed.height;
+          framedAspect = aspect;
+          planCamera.zoom = 1;
+          fitProjection();
+        }
       }
     } else if (id === "yard-view" && yardDock) {
       const dock = yardDock.moduleId ? modules.get(yardDock.moduleId) : undefined;
@@ -752,7 +758,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   document.addEventListener("visibilitychange", onVisibility);
   resize();
   const drawnPosition = new T.Vector3(Infinity, Infinity, Infinity), drawnRotation = new T.Quaternion();
-  let hasSimulation = false;
+  let hasSimulation = false, simulationSettlesAt = 0;
   const animated = world.operators.length > 0 ||
     (options.designPreview && c.design?.floors.some((floor) =>
       floor.modules.some((module) => module.route.length > 1 && module.task !== "idle")));
@@ -846,15 +852,23 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       }
       controls.update();
     }
-    const playing = !!(animated || hasSimulation) && !reduced && now < activeUntil;
+    const playing = !reduced && ((animated || hasSimulation) && now < activeUntil || now < simulationSettlesAt);
     if (playing) world.animate(elapsed, dt);
     if (playing)
       world.operators.forEach(({ arm, phase }) => {
         arm.rotation.x = Math.sin(elapsed * 1.3 + phase) * 0.04;
       });
     const changed = !camera.position.equals(drawnPosition) || !camera.quaternion.equals(drawnRotation);
+    const moving = changed || playing || !!flight || !!walkPath.length;
+    if (ao) {
+      const enabled = mode !== "plan" && mode !== "side" && (maximumDetail || !moving);
+      if (ao.enabled !== enabled) {
+        ao.enabled = enabled;
+        needsDraw = true;
+      }
+    }
     if (needsDraw || changed || playing || walkPath.length || flight) {
-      if (efficient && now - lastDraw < 30) schedule();
+      if ((efficient || hasSimulation && !maximumDetail) && now - lastDraw < 30) schedule();
       else {
         draw(); needsDraw = false;
         lastDraw = now;
@@ -869,10 +883,11 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     focus,
     fitView: () => focus(focusId, mode, activeFloorId),
     setAutomation: (state?: AutomationState) => {
-      hasSimulation = !!state && (state.totes.length > 0 || state.robots.length > 0);
+      hasSimulation = !!state && !state.paused && (state.totes.some(tote => tote.status !== "Delivered") ||
+        state.missions.some(mission => mission.status === "Queued" || mission.status === "Running"));
+      simulationSettlesAt = state ? performance.now() + 750 : 0;
       wake();
       world.setAutomation(state);
-      renderer.shadowMap.needsUpdate = true;
     },
     setKey,
     setExterior: (value: ShellView) => {

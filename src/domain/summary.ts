@@ -2,8 +2,8 @@ import { generateLayout } from "./warehouse.js";
 import type { Warehouse } from "./warehouse.js";
 
 /** Physical quantities exclude truck manifests, which reference the same stock. */
-export function operationalSummary(warehouse: Warehouse, now = Date.now()) {
-  const layout = generateLayout(warehouse.config);
+export function operationalSummary(warehouse: Pick<Warehouse, "config" | "records">, now = Date.now(),
+  layout = generateLayout(warehouse.config)) {
   const physical = warehouse.records.filter(
     (r) =>
       r.kind !== "Truck" &&

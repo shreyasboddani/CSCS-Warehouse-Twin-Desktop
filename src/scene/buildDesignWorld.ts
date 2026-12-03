@@ -2,6 +2,7 @@ import { buildingFinishes } from "./buildingFinishes";
 import { addRackModels, applyStudioConcrete, hangAisleFixtures, placeOperation, renderModels } from "./warehouseModels";
 import { addYard } from "./yardEnvironment";
 import { parcelLength, runsParcelFlow } from "../domain/automation";
+import { parcelDeck, parcelHandoff, parcelPathLength, parcelPose, parcelTurn } from "../domain/parcelRouting";
 import type { AutomationState } from "../domain/automation";
 import type { WarehouseModels } from "./warehouseModels";
 import { addStorageStock, indexSceneStock, packageLoads, packageMaterials } from "./storageStock";
@@ -24,7 +25,7 @@ import {
   mobileRobots,
   pointInside,
 } from "../domain/design";
-import type { DesignModule } from "../domain/design";
+import type { DesignModule, DesignPoint } from "../domain/design";
 
 /** Render the same saved coordinates as the 2D editor. No layout calculations live here. */
 export function buildDesignWorld({
@@ -194,7 +195,7 @@ export function buildDesignWorld({
   const floors: T.Group[] = [],
     roofs: T.Group[] = [],
     walls: T.Group[] = [],
-    mobile: { object: T.Group; module: DesignModule; floorIndex: number }[] =
+    mobile: { object: T.Group; load: T.Group; module: DesignModule; floorIndex: number }[] =
       [];
   const binMeshes = new Map<T.InstancedMesh, Location[]>(),
     operators: { arm: T.Object3D; phase: number }[] = [];
@@ -371,6 +372,35 @@ export function buildDesignWorld({
         );
       }
     label(group, f.name, 0, elevation + 0.025, 0, 6);
+    const fixtures = new Map(f.modules.map(module => [module.id, module]));
+    const hasTransfers = f.modules.some(module => module.parcelStage === "turn");
+    function transferDeck(name: string, points: DesignPoint[], width: number, height: number, supports: boolean) {
+      const line = new T.Group();
+      line.name = name;
+      group.add(line);
+      const length = parcelPathLength(points);
+      if (length < .04) return;
+      const sections = Math.max(1, Math.ceil(length / .17));
+      for (let i = 0; i < sections; i++) {
+        const pose = parcelPose(points, (i + .5) / sections);
+        const frame = new T.Group();
+        frame.position.set(pose.x, elevation + height, pose.z);
+        frame.rotation.y = pose.heading;
+        line.add(frame);
+        const span = length / sections + .023;
+        box(frame, 0, -.087, 0, width, .075, span, dark);
+        for (const x of [-width * .49, width * .49])
+          box(frame, x, -.031, 0, .046, .118, span, simulationBlue);
+        rod(frame, new T.Vector3(-width * .46, -.033, 0),
+          new T.Vector3(width * .46, -.033, 0), .031, simulationSteel);
+        if (supports && i % 8 === Math.min(3, sections - 1)) {
+          for (const x of [-width * .40, width * .40]) {
+            box(frame, x, -height / 2, 0, .067, height, .065, simulationSteel);
+            box(frame, x, -height + .012, 0, .18, .023, .17, dark);
+          }
+        }
+      }
+    }
     for (const m of f.modules) {
       const g = new T.Group();
       g.position.set(m.x, elevation, m.z);
@@ -384,6 +414,17 @@ export function buildDesignWorld({
       const color = material(
         equipmentCatalog.find((e) => e.id === m.kind)?.color || "#a2b7d2",
       );
+      const source = m.sourceId && fixtures.get(m.sourceId);
+      if (m.parcelStage === "turn" && source)
+        transferDeck(m.label, parcelTurn(m, source), .98, parcelDeck(m), true);
+      if (hasTransfers && runsParcelFlow(m)) {
+        for (const id of [m.targetId, m.exceptionTargetId, m.irregularTargetId]) {
+          const next = id && fixtures.get(id);
+          if (!next || (next.sourceId && next.sourceId !== m.id)) continue;
+          transferDeck(m.label + " → " + next.label, parcelHandoff(m, next).deck,
+            .88, parcelDeck(m), false);
+        }
+      }
       if (m.parcelStage) {
         const edges = [-m.width / 2 + .055, m.width / 2 - .055];
         if (["scan", "photo-eye"].includes(m.parcelStage)) {
@@ -410,7 +451,7 @@ export function buildDesignWorld({
             const side = box(g, sign * m.width * .38, m.height - .035, 0, .45, .12, 1.1, simulationSteel);
             side.rotation.z = sign * -.19;
           }
-          box(g, 0, m.height + .032, 0, .40, .066, .80, yellow);
+          box(g, 0, m.height + .017, 0, .40, .028, .80, yellow);
         }
         if (m.parcelStage === "bag") {
           for (const x of edges) box(g, x, .75, 0, .08, 1.38, .08, simulationSteel);
@@ -601,15 +642,14 @@ export function buildDesignWorld({
           truckGroup.userData.locationId = loc?.id;
           if (!placeOperation(operations, "DockTruck", truckGroup)) assets.truck(truckGroup);
         }
-      } else if (
-        m.kind === "belt" ||
-        m.kind === "roller" ||
-        m.kind === "sorter"
-      ) {
+      } else if (m.parcelStage === "turn" && source) {
+        // The curved transfer uses the same geometry that drives parcel travel.
+      } else if (m.kind === "belt" || m.kind === "roller" || m.kind === "sorter") {
         const surface = m.kind === "belt" ? "ParcelBelt" : m.kind === "sorter" ? "SortConveyor" : "RollerConveyor";
         if (placeOperation(operations, surface, g, 0, 0, 0, 0,
           [m.width / .82, m.height / .764, m.depth / 1.68])) {
-          if (m.task !== "idle") box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
+          if (designPreview && !hasTransfers && m.task !== "idle")
+            box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
         } else {
           box(g, 0, m.height - 0.1, 0, m.width, 0.2, m.depth, dark);
           for (const x of [-m.width / 2, m.width / 2])
@@ -628,7 +668,7 @@ export function buildDesignWorld({
           for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
             for (const z of [-m.depth / 2 + 0.3, m.depth / 2 - 0.3])
               box(g, x, m.height / 2, z, 0.09, m.height, 0.09, steel);
-          if (m.task !== "idle")
+          if (designPreview && !hasTransfers && m.task !== "idle")
             box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
         }
       } else if (m.kind === "office") {
@@ -676,13 +716,19 @@ export function buildDesignWorld({
         label(g, "AS/RS", 0, m.height + 0.03, 0, 4);
       } else if (m.kind === "robot-arm") {
         const pedestal = new T.Group();
+        const parcelCell = hasTransfers && (m.parcelStage === "induct" || m.parcelStage === "palletize");
+        if (parcelCell) {
+          pedestal.position.x = -.73;
+          transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
+            .77, parcelDeck(m), true);
+        }
         const linkage = new T.Group();
         linkage.userData.animated = true;
         linkage.position.y = .58;
         if (placeOperation(operations, "RobotArmBase", pedestal) &&
             placeOperation(operations, "RobotArmLinkage", linkage, 0, -.58)) {
           pedestal.add(linkage);
-          pedestal.scale.set(m.width / 1.6, m.height / 1.8, m.depth / 1.6);
+          pedestal.scale.set(parcelCell ? .70 : m.width / 1.6, m.height / 1.8, parcelCell ? .78 : m.depth / 1.6);
           g.add(pedestal);
           if (m.parcelStage === "induct" || m.parcelStage === "palletize") {
             stationArms.set(m.id, { joint: linkage, travel: 0 });
@@ -706,7 +752,20 @@ export function buildDesignWorld({
           [m.width / .99, m.height / (m.kind === "tugger" ? .53 : .32), m.depth / 1.27])) {
           assets.robot(g, m.width, m.height, m.depth);
         }
-        mobile.push({ object: g, module: m, floorIndex: fi });
+        const load = new T.Group();
+        load.visible = false;
+        load.name = "Simulated carried load";
+        g.add(load);
+        if (m.kind === "humanoid") box(load, 0, 1.02, .32, .35, .26, .33, cardboard);
+        else {
+          const cargoY = m.kind === "tugger" ? .43 : m.height + .05;
+          const cargoZ = m.kind === "tugger" ? -.63 : 0;
+          box(load, 0, cargoY, cargoZ, .64, .09, .64, pallet);
+          box(load, -.14, cargoY + .19, cargoZ, .29, .29, .47, cardboard);
+          box(load, .16, cargoY + .15, cargoZ, .26, .21, .39, cardboard);
+        }
+        load.traverse(object => { object.castShadow = false; });
+        mobile.push({ object: g, load, module: m, floorIndex: fi });
         if (m.route.length > 1) {
           const geo = new T.BufferGeometry().setFromPoints(
             m.route.map((p) => new T.Vector3(p.x, elevation + 0.04, p.z)),
@@ -718,18 +777,25 @@ export function buildDesignWorld({
         }
       } else if (["packing", "quality", "machine"].includes(m.kind)) {
         const bench = m.kind === "packing" ? "PackingBench" : m.kind === "quality" ? "QualityBench" : "ScanBench";
-        if (!placeOperation(operations, bench, g, 0, 0, 0, Math.PI,
-          [m.width / 2.10, m.height / 1.02, m.depth / .95])) {
-          box(g, 0, m.height, 0, m.width, 0.15, m.depth, steel);
-          for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
-            for (const z of [-m.depth / 2 + 0.15, m.depth / 2 - 0.15])
-              box(g, x, m.height / 2, z, 0.1, m.height, 0.1, dark);
-          box(g, m.width * 0.25, m.height + 0.13, -m.depth * 0.18, 0.08, 0.26, 0.08, steel);
-          box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18, 0.55, 0.34, 0.055, dark);
-          box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18 + 0.032, 0.48, 0.27, 0.012, glass);
-          box(g, m.width * 0.25, m.height + 0.02, m.depth * 0.04, 0.42, 0.035, 0.15, dark);
-          box(g, -m.width * 0.32, m.height + 0.14, -m.depth * 0.25, 0.35, 0.28, 0.27, white);
-          box(g, -m.width * 0.32, m.height + 0.2, -m.depth * 0.25 + 0.14, 0.27, 0.035, 0.01, dark);
+        const packingLane = m.parcelStage === "pack";
+        if (packingLane) transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
+          .89, parcelDeck(m), true);
+        const benchOffset = packingLane ? .86 : 0;
+        if (!placeOperation(operations, bench, g, benchOffset, 0, 0, Math.PI,
+          [m.width * (packingLane ? .48 : 1) / 2.10, m.height / 1.02, (packingLane ? 1.12 : m.depth) / .95])) {
+          if (packingLane) box(g, benchOffset, m.height - .05, 0, .72, .10, 1.3, steel);
+          else {
+            box(g, 0, m.height, 0, m.width, 0.15, m.depth, steel);
+            for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
+              for (const z of [-m.depth / 2 + 0.15, m.depth / 2 - 0.15])
+                box(g, x, m.height / 2, z, 0.1, m.height, 0.1, dark);
+            box(g, m.width * 0.25, m.height + 0.13, -m.depth * 0.18, 0.08, 0.26, 0.08, steel);
+            box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18, 0.55, 0.34, 0.055, dark);
+            box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18 + 0.032, 0.48, 0.27, 0.012, glass);
+            box(g, m.width * 0.25, m.height + 0.02, m.depth * 0.04, 0.42, 0.035, 0.15, dark);
+            box(g, -m.width * 0.32, m.height + 0.14, -m.depth * 0.25, 0.35, 0.28, 0.27, white);
+            box(g, -m.width * 0.32, m.height + 0.2, -m.depth * 0.25 + 0.14, 0.27, 0.035, 0.01, dark);
+          }
         }
         if (!(loc && drawLoad(g, loc.id, -m.width * .17, m.height + .025, 0, {
           width: m.width * .42, depth: m.depth * .63, height: .65,
@@ -737,9 +803,10 @@ export function buildDesignWorld({
           box(g, -m.width * 0.25, m.height + 0.15, 0, 0.5, 0.3, 0.5, cardboard);
 
         if (!compact && ["packing", "quality"].includes(m.kind) &&
-            !placeOperation(operations, "WarehouseWorker", g, -m.width * .19, 0, -m.depth / 2 - .37, Math.PI)) {
+            !placeOperation(operations, "WarehouseWorker", g, packingLane ? 1.5 : -m.width * .19, 0,
+              packingLane ? 0 : -m.depth / 2 - .37, packingLane ? Math.PI / 2 : Math.PI)) {
           const person = new T.Group();
-          person.position.set(-m.width * 0.22, 0, m.depth * 0.42);
+          person.position.set(packingLane ? 1.5 : -m.width * 0.22, 0, packingLane ? 0 : m.depth * 0.42);
           g.add(person);
           for (const x of [-0.12, 0.12]) {
             box(person, x, 0.38, 0, 0.16, 0.65, 0.18, dark);
@@ -855,7 +922,7 @@ export function buildDesignWorld({
   simulationLayer.name = "Simulation parcels";
   simulationLayer.userData.animated = true;
   root.add(simulationLayer);
-  const parcelMeshes = new Map<string, { mesh: T.Mesh; target: T.Vector3; floorId: string }>();
+  const parcelMeshes = new Map<string, { mesh: T.Mesh; target: T.Vector3; heading: number; floorId: string }>();
   const robotTargets = new Map<string, { position: T.Vector3; heading: number }>();
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const parcelPaints = [material("#b68a58"), material("#f0e8d7"), material("#c07f3e")];
@@ -864,7 +931,11 @@ export function buildDesignWorld({
     state?: AutomationState,
   ) => {
     simulated = !!state;
-    for (const { object, module: m, floorIndex } of mobile) {
+    const carrying = new Set(state?.missions.filter(mission => mission.load?.pickedAt !== undefined &&
+      mission.load.droppedAt === undefined && ["Running", "Cancelled"].includes(mission.status))
+      .map(mission => mission.robotId));
+    for (const { object, load, module: m, floorIndex } of mobile) {
+      load.visible = carrying.has(m.id);
       const robot = state?.robots.find((r) => r.id === m.id);
       const position = new T.Vector3(robot?.x ?? m.x, floorElevation(design, floorIndex), robot?.z ?? m.z);
       const heading = robot?.heading ?? (-m.rotation * Math.PI) / 180;
@@ -887,10 +958,23 @@ export function buildDesignWorld({
       active.add(tote.id);
       const m = spec.module;
       const size = tote.parcel?.length ?? .28;
-      const along = runsParcelFlow(m) ? Math.min(.96, tote.progress / parcelLength(m)) - .5 : 0;
-      const p = localPoint(m, 0, along * m.depth);
-      const height = m.parcelStage === "induct" || m.parcelStage === "palletize" || m.parcelStage === "carousel" ? .89 :
-        m.kind === "staging" ? .23 : m.height;
+      const along = runsParcelFlow(m) ? Math.min(1, tote.progress / parcelLength(m)) - .5 : 0;
+      let p = localPoint(m, 0, along * m.depth);
+      let height = parcelDeck(m), heading = -m.rotation * Math.PI / 180;
+      const from = tote.transfer && specs.get(tote.transfer.fromId)?.module;
+      const source = m.sourceId && specs.get(m.sourceId)?.module;
+      if (tote.transfer && from) {
+        const fraction = tote.transfer.progress / tote.transfer.length;
+        const pose = parcelPose(parcelHandoff(from, m).path, fraction);
+        p = pose;
+        heading = pose.heading;
+        height = T.MathUtils.lerp(parcelDeck(from), height, Math.max(0, fraction * 3 - 2));
+      } else if (m.parcelStage === "turn" && source) {
+        const path = parcelTurn(m, source);
+        const pose = parcelPose(path, tote.progress / parcelPathLength(path));
+        p = pose;
+        heading = pose.heading;
+      }
       const target = new T.Vector3(p.x, spec.y + height + .105, p.z);
       let part = parcelMeshes.get(tote.id);
       if (!part) {
@@ -900,13 +984,17 @@ export function buildDesignWorld({
         mesh.scale.set(.25, .21, size);
         mesh.receiveShadow = true;
         simulationLayer.add(mesh);
-        part = { mesh, target, floorId: spec.floorId };
+        mesh.rotation.y = heading;
+        part = { mesh, target, heading, floorId: spec.floorId };
         parcelMeshes.set(tote.id, part);
       } else {
         part.target.copy(target);
-        if (reduce) part.mesh.position.copy(target);
+        if (reduce) {
+          part.mesh.position.copy(target);
+          part.mesh.rotation.y = heading;
+        }
       }
-      part.mesh.rotation.y = -m.rotation * Math.PI / 180;
+      part.heading = heading;
       part.floorId = spec.floorId;
       part.mesh.visible = !visibleFloor || visibleFloor === part.floorId;
     }
@@ -918,7 +1006,11 @@ export function buildDesignWorld({
   };
   function animate(elapsed: number, dt = .016) {
     const blend = 1 - Math.exp(-6 * dt);
-    for (const { mesh, target } of parcelMeshes.values()) mesh.position.lerp(target, blend);
+    for (const { mesh, target, heading } of parcelMeshes.values()) {
+      mesh.position.lerp(target, blend);
+      look.setFromAxisAngle(T.Object3D.DEFAULT_UP, heading);
+      mesh.quaternion.slerp(look, blend);
+    }
     stationArms.forEach(({ joint, travel }) => {
       joint.rotation.x += (-.27 * travel - joint.rotation.x) * blend;
       joint.rotation.y += (.64 * travel - joint.rotation.y) * blend;

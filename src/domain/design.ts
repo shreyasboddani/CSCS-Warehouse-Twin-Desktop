@@ -230,12 +230,13 @@ export const equipmentCatalog = [
 ] as const;
 export type EquipmentKind = (typeof equipmentCatalog)[number]["id"];
 export const mobileRobots: EquipmentKind[] = ["amr", "agv", "tugger", "humanoid"];
-export const parcelStages = ["singulate", "gap", "align", "scan", "divert", "induct", "bag", "exception",
+export const parcelStages = ["singulate", "gap", "align", "scan", "divert", "induct", "bag", "pack", "exception", "turn",
   "irregular", "carousel", "palletize", "photo-eye"] as const;
 export const parcelStageNames: Record<(typeof parcelStages)[number], string> = {
   singulate: "Singulator", gap: "Gapper", align: "Aligner", scan: "Scan tunnel", divert: "Sorter",
   induct: "Robotic induct", bag: "Bagging / debagging", exception: "Exception station",
   irregular: "Irregulars station", carousel: "Storage carousel", palletize: "Palletizing cell", "photo-eye": "Photo eye",
+  turn: "Right-angle transfer", pack: "Packing and verification",
 };
 const pointSchema = z.object({
   x: z.number(),
