@@ -112,6 +112,11 @@ export function buildDesignWorld({
   const operations = modeled?.operations;
   const simulationSteel = material("#577388", .42, .4);
   const simulationBlue = material("#294e69", .36, .25);
+  const markingPaint = {
+    pedestrian: material("#0b716f", .86),
+    vehicle: material("#c59434", .85),
+    crossing: material("#e5dec5", .83),
+  };
   const photoEye = new T.MeshStandardMaterial({ color: "#9be7ff", emissive: "#50b9ff", emissiveIntensity: 1.4 });
   const stationArms = new Map<string, { joint: T.Group; travel: number }>();
   const look = new T.Quaternion();
@@ -219,7 +224,20 @@ export function buildDesignWorld({
     depth: number,
     mat: T.Material,
   ) => {
-    const geo = new T.ExtrudeGeometry(shapeFor(design.floors[fi].outline), {
+    const floor = design.floors[fi];
+    const shape = shapeFor(floor.outline);
+    if (floor.mezzanine && top === floorElevation(design, fi)) {
+      for (const module of floor.modules.filter(item => item.parcelStage === "lift" || item.kind === "stairs")) {
+        const hole = new T.Path();
+        const opening = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([x, z]) =>
+          localPoint(module, x * (module.width / 2 - .18), z * (module.depth / 2 - .18)));
+        hole.moveTo(opening[0].x, -opening[0].z);
+        for (const p of opening.slice(1)) hole.lineTo(p.x, -p.z);
+        hole.closePath();
+        shape.holes.push(hole);
+      }
+    }
+    const geo = new T.ExtrudeGeometry(shape, {
       depth,
       bevelEnabled: false,
     });
@@ -297,20 +315,34 @@ export function buildDesignWorld({
     group.userData.floorId = f.id;
     if (fi) slab(group, fi, elevation, 0.3, floorMat);
     architecture.floorJoints(group, f.outline, elevation);
-    slab(roof, fi, elevation + f.height, 0.15, white);
+    const overhead = f.height + (design.floors[fi + 1]?.mezzanine ? design.floors[fi + 1].height : 0);
+    if (!f.mezzanine) slab(roof, fi, elevation + overhead, 0.15, white);
     const facadeGroups: T.Group[] = [];
     for (let j = 0; j < f.outline.length; j++) {
       const a = f.outline[j],
         b = f.outline[(j + 1) % f.outline.length],
         length = Math.hypot(a.x - b.x, a.z - b.z),
         angle = -Math.atan2(b.z - a.z, b.x - a.x);
-      const glazed = f.height >= 6;
+      if (f.mezzanine) {
+        const guard = new T.Group();
+        guard.position.set((a.x + b.x) / 2, elevation, (a.z + b.z) / 2);
+        guard.rotation.y = angle;
+        guard.name = "Mezzanine perimeter guardrail";
+        group.add(guard);
+        for (const y of [.52, 1.13]) box(guard, 0, y, 0, length, .056, .065, yellow);
+        box(guard, 0, .10, 0, length, .19, .05, simulationBlue);
+        const spacing = length / Math.ceil(length / 2);
+        for (let x = -length / 2 + .08; x < length / 2; x += spacing)
+          box(guard, x, .56, 0, .064, 1.18, .062, yellow);
+        continue;
+      }
+      const glazed = overhead >= 6;
       const facadeGroup = new T.Group();
       facadeGroup.userData.cutaway = Math.abs(a.x + b.x) > Math.abs(a.z + b.z) ?
         a.x + b.x >= 0 : a.z + b.z >= 0;
       wallGroup.add(facadeGroup);
       facadeGroups.push(facadeGroup);
-      const bodyTop = glazed ? f.height - 1.8 : f.height;
+      const bodyTop = glazed ? overhead - 1.8 : overhead;
       const sections = wallSections(f, j, bodyTop);
       for (const section of sections) architecture.wall(facadeGroup, {
         x: section.x, z: section.z, bottom: elevation + section.bottom,
@@ -318,10 +350,10 @@ export function buildDesignWorld({
         floorElevation: elevation,
       });
       if (glazed) {
-        const ribbon = box(facadeGroup, (a.x + b.x) / 2, elevation + f.height - 1.3,
+        const ribbon = box(facadeGroup, (a.x + b.x) / 2, elevation + overhead - 1.3,
           (a.z + b.z) / 2, length, 1, 0.1, glass);
         ribbon.rotation.y = angle;
-        const cap = box(facadeGroup, (a.x + b.x) / 2, elevation + f.height - 0.4,
+        const cap = box(facadeGroup, (a.x + b.x) / 2, elevation + overhead - 0.4,
           (a.z + b.z) / 2, length, 0.8, 0.2, white);
         cap.rotation.y = angle;
       }
@@ -335,26 +367,26 @@ export function buildDesignWorld({
           rib.rotation.y = angle;
         }
         if (glazed) {
-          const mullion = box(facadeGroup, x, elevation + f.height - 1.3, z, 0.06, 1.1, 0.15, dark);
+          const mullion = box(facadeGroup, x, elevation + overhead - 1.3, z, 0.06, 1.1, 0.15, dark);
           mullion.rotation.y = angle;
         }
       }
-      const fascia = box(facadeGroup, (a.x + b.x) / 2, elevation + f.height - 0.12,
+      const fascia = box(facadeGroup, (a.x + b.x) / 2, elevation + overhead - 0.12,
         (a.z + b.z) / 2, length, 0.25, 0.25, dark);
       fascia.rotation.y = angle;
     }
-    for (let z = -c.depth / 2 + 3; z < c.depth / 2 - 1; z += 8) {
+    for (let z = -c.depth / 2 + 3; !f.mezzanine && z < c.depth / 2 - 1; z += 8) {
       for (const span of roofSpans(f, z)) {
         const width = span.end - span.start - 0.3;
         if (width <= 0) continue;
         const center = (span.start + span.end) / 2;
-        box(roof, center, elevation + f.height - 0.16, z, width, 0.16, 0.1, steel);
-        box(roof, center, elevation + f.height - 0.95, z, width, 0.08, 0.1, steel);
+        box(roof, center, elevation + overhead - 0.16, z, width, 0.16, 0.1, steel);
+        box(roof, center, elevation + overhead - 0.95, z, width, 0.08, 0.1, steel);
         for (let x = span.start + 0.15; x + 2 < span.end - 0.15; x += 2) {
-          rod(roof, new T.Vector3(x, elevation + f.height - 0.16, z),
-            new T.Vector3(x + 1, elevation + f.height - 0.95, z), 0.035, steel);
-          rod(roof, new T.Vector3(x + 1, elevation + f.height - 0.95, z),
-            new T.Vector3(x + 2, elevation + f.height - 0.16, z), 0.035, steel);
+          rod(roof, new T.Vector3(x, elevation + overhead - 0.16, z),
+            new T.Vector3(x + 1, elevation + overhead - 0.95, z), 0.035, steel);
+          rod(roof, new T.Vector3(x + 1, elevation + overhead - 0.95, z),
+            new T.Vector3(x + 2, elevation + overhead - 0.16, z), 0.035, steel);
         }
       }
     }
@@ -371,9 +403,9 @@ export function buildDesignWorld({
           steel,
         );
       }
-    label(group, f.name, 0, elevation + 0.025, 0, 6);
+    if (!f.mezzanine) label(group, f.name, 0, elevation + 0.025, 0, 6);
     const fixtures = new Map(f.modules.map(module => [module.id, module]));
-    const hasTransfers = f.modules.some(module => module.parcelStage === "turn");
+    const hasTransfers = f.modules.some(module => module.parcelStage === "turn" || module.parcelStage === "lift");
     function transferDeck(name: string, points: DesignPoint[], width: number, height: number, supports: boolean) {
       const line = new T.Group();
       line.name = name;
@@ -467,7 +499,22 @@ export function buildDesignWorld({
         }
         label(g, m.label, 0, .025, m.depth / 2 + .15, Math.min(m.width * 1.25, 2.6));
       }
-      if (m.kind === "area") {
+      if (m.kind === "area" && m.floorMarking) {
+        const paint = markingPaint[m.floorMarking];
+        if (m.floorMarking === "crossing") {
+          for (let x = -m.width / 2 + .24; x < m.width / 2; x += .49)
+            box(g, x, .015, 0, .22, .005, m.depth, paint).castShadow = false;
+        } else {
+          for (const x of [-m.width / 2, m.width / 2])
+            box(g, x, .015, 0, .095, .006, m.depth, paint).castShadow = false;
+          for (let z = -m.depth / 2 + .8; z < m.depth / 2 - .6; z += 2.25) {
+            if (m.floorMarking === "vehicle")
+              box(g, 0, .015, z, .064, .005, .72, paint).castShadow = false;
+            else
+              box(g, 0, .015, z, m.width * .66, .005, .13, paint).castShadow = false;
+          }
+        }
+      } else if (m.kind === "area") {
         const tint = new T.MeshBasicMaterial({
           color: (
             {
@@ -671,6 +718,28 @@ export function buildDesignWorld({
           if (designPreview && !hasTransfers && m.task !== "idle")
             box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
         }
+      } else if (m.kind === "lift" && m.parcelStage === "lift") {
+        const deckHeight = parcelDeck(m);
+        for (const x of [-m.width / 2 + .09, m.width / 2 - .09]) {
+          for (const z of [-m.depth * .42, m.depth * .42]) {
+            box(g, x, m.height / 2, z, .14, m.height, .15, simulationBlue);
+            box(g, x, .035, z, .34, .07, .31, dark);
+          }
+          for (let y = .4; y < m.height; y += .5) {
+            box(g, x, y, 0, .033, .045, m.depth * .80, simulationSteel);
+          }
+          for (let z = -m.depth * .37; z <= m.depth * .37; z += .24) {
+            box(g, x, m.height / 2, z, .032, m.height - .15, .035, simulationSteel);
+          }
+        }
+        for (const z of [-m.depth * .42, m.depth * .42]) {
+          box(g, 0, m.height - .12, z, m.width, .16, .14, simulationBlue);
+          box(g, 0, deckHeight + .96, z, m.width, .14, .13, yellow);
+          box(g, -m.width * .40, deckHeight + .57, z, .16, .26, .12, dark);
+          box(g, -m.width * .40, deckHeight + .62, z, .055, .059, .13, photoEye);
+        }
+        transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
+          .88, deckHeight, true);
       } else if (m.kind === "office") {
         for (const x of [-m.width / 2, m.width / 2])
           box(g, x, m.height / 2, 0, 0.12, m.height, m.depth, white);
@@ -914,7 +983,8 @@ export function buildDesignWorld({
     binMeshes.forEach(
       (_, mesh) => (mesh.visible = index < 0 || mesh.userData.floorId === id),
     );
-    for (const part of parcelMeshes.values()) part.mesh.visible = !id || part.floorId === id;
+    for (const part of parcelMeshes.values()) part.mesh.visible = !id || part.floorId === id || part.departureFloor === id;
+    liftPlatform.visible = !!liftFloor && (!id || [liftFloor, liftOrigin].includes(id));
   };
   const specs = new Map(design.floors.flatMap((floor, index) => floor.modules.map((module) =>
     [module.id, { module, y: floorElevation(design, index), floorId: floor.id }] as const)));
@@ -922,7 +992,12 @@ export function buildDesignWorld({
   simulationLayer.name = "Simulation parcels";
   simulationLayer.userData.animated = true;
   root.add(simulationLayer);
-  const parcelMeshes = new Map<string, { mesh: T.Mesh; target: T.Vector3; heading: number; floorId: string }>();
+  const liftPlatform = box(simulationLayer, 0, 0, 0, 1.13, .085, .98, simulationSteel);
+  liftPlatform.castShadow = false;
+  liftPlatform.visible = false;
+  const liftTarget = new T.Vector3();
+  let liftFloor: string | undefined, liftOrigin: string | undefined;
+  const parcelMeshes = new Map<string, { mesh: T.Mesh; target: T.Vector3; heading: number; floorId: string; departureFloor?: string }>();
   const robotTargets = new Map<string, { position: T.Vector3; heading: number }>();
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const parcelPaints = [material("#b68a58"), material("#f0e8d7"), material("#c07f3e")];
@@ -952,30 +1027,43 @@ export function buildDesignWorld({
       if (reduce) arm.joint.rotation.set(-.27 * arm.travel, .64 * arm.travel, 0);
     });
     const active = new Set<string>();
+    const wasLifting = !!liftFloor;
+    liftFloor = undefined;
+    liftOrigin = undefined;
     for (const tote of state?.totes ?? []) {
       const spec = specs.get(tote.equipmentId);
       if (!spec || (tote.status === "Delivered" && !tote.parcel)) continue;
       active.add(tote.id);
       const m = spec.module;
       const size = tote.parcel?.length ?? .28;
-      const along = runsParcelFlow(m) ? Math.min(1, tote.progress / parcelLength(m)) - .5 : 0;
+      const length = m.parcelStage === "lift" ? m.depth : parcelLength(m);
+      const along = runsParcelFlow(m) ? Math.min(1, tote.progress / length) - .5 : 0;
       let p = localPoint(m, 0, along * m.depth);
       let height = parcelDeck(m), heading = -m.rotation * Math.PI / 180;
-      const from = tote.transfer && specs.get(tote.transfer.fromId)?.module;
+      let railFloor = spec.y;
+      const from = tote.transfer && specs.get(tote.transfer.fromId);
       const source = m.sourceId && specs.get(m.sourceId)?.module;
-      if (tote.transfer && from) {
+      if (tote.transfer?.vertical && from) {
         const fraction = tote.transfer.progress / tote.transfer.length;
-        const pose = parcelPose(parcelHandoff(from, m).path, fraction);
+        p = m;
+        railFloor = T.MathUtils.lerp(from.y, spec.y, fraction);
+        liftOrigin = from.floorId;
+        liftFloor = spec.floorId;
+        liftTarget.set(p.x, railFloor + height - .043, p.z);
+        if (reduce || !wasLifting) liftPlatform.position.copy(liftTarget);
+      } else if (tote.transfer && from) {
+        const fraction = tote.transfer.progress / tote.transfer.length;
+        const pose = parcelPose(parcelHandoff(from.module, m).path, fraction);
         p = pose;
         heading = pose.heading;
-        height = T.MathUtils.lerp(parcelDeck(from), height, Math.max(0, fraction * 3 - 2));
+        height = T.MathUtils.lerp(parcelDeck(from.module), height, Math.max(0, fraction * 3 - 2));
       } else if (m.parcelStage === "turn" && source) {
         const path = parcelTurn(m, source);
         const pose = parcelPose(path, tote.progress / parcelPathLength(path));
         p = pose;
         heading = pose.heading;
       }
-      const target = new T.Vector3(p.x, spec.y + height + .105, p.z);
+      const target = new T.Vector3(p.x, railFloor + height + .105, p.z);
       let part = parcelMeshes.get(tote.id);
       if (!part) {
         const mesh = new T.Mesh(cube, parcelPaints[2 - (tote.parcel?.barcode.length ?? 0) % 3]);
@@ -996,16 +1084,19 @@ export function buildDesignWorld({
       }
       part.heading = heading;
       part.floorId = spec.floorId;
-      part.mesh.visible = !visibleFloor || visibleFloor === part.floorId;
+      part.departureFloor = tote.transfer?.vertical && from ? from.floorId : undefined;
+      part.mesh.visible = !visibleFloor || visibleFloor === part.floorId || visibleFloor === part.departureFloor;
     }
     for (const [id, part] of parcelMeshes) {
       if (active.has(id)) continue;
       part.mesh.removeFromParent();
       parcelMeshes.delete(id);
     }
+    liftPlatform.visible = !!liftFloor && (!visibleFloor || [liftFloor, liftOrigin].includes(visibleFloor));
   };
   function animate(elapsed: number, dt = .016) {
     const blend = 1 - Math.exp(-6 * dt);
+    if (liftPlatform.visible) liftPlatform.position.lerp(liftTarget, blend);
     for (const { mesh, target, heading } of parcelMeshes.values()) {
       mesh.position.lerp(target, blend);
       look.setFromAxisAngle(T.Object3D.DEFAULT_UP, heading);

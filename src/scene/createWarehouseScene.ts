@@ -355,6 +355,10 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     const activeFloor = c.design?.floors[floorIndex];
     const previousElevation = walkElevation;
     walkElevation = c.design ? floorElevation(c.design, floorIndex) : 0;
+    const floorBounds = activeFloor?.mezzanine && floorId ? new T.Box3().setFromPoints(activeFloor.outline.flatMap(p => [
+      new T.Vector3(p.x, walkElevation, p.z),
+      new T.Vector3(p.x, walkElevation + Math.min(3, activeFloor.height), p.z),
+    ])) : undefined;
     navigationConfig =
       c.design && activeFloor
         ? { ...c, design: { ...c.design, floors: [activeFloor] } }
@@ -387,7 +391,8 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       flight = null;
       if (previous !== "walk" || previousElevation !== walkElevation) {
         const entry = nearestWalkable(
-          { x: world.layout.centers.inbound[0], z: -c.depth / 2 + 3.3 },
+          floorBounds ? { x: (floorBounds.min.x + floorBounds.max.x) / 2, z: floorBounds.min.z + 2.5 }
+            : { x: world.layout.centers.inbound[0], z: -c.depth / 2 + 3.3 },
           navigationConfig,
           world.layout,
         );
@@ -446,7 +451,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     const entryRack = floorRacks.find((rack) => rack.aisle === requiredAisle) || floorRacks[0];
     if (ortho || !id || id === "site-view") {
       const fit = !location && !zone;
-      const bounds = fit ? facilityBounds(c.width, c.depth, world.wallHeight, id === "site-view" ? yardPadding : 0)
+      const bounds = fit ? floorBounds ?? facilityBounds(c.width, c.depth, world.wallHeight, id === "site-view" ? yardPadding : 0)
         : new T.Box3(point.clone().add(new T.Vector3(-4, -1.5, -4)), point.clone().add(new T.Vector3(4, 2, 4)));
       const framed = frameFacility(bounds, aspect, ortho ? mode : "orbit", perspective.fov);
       point.copy(framed.target);
@@ -458,10 +463,12 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         fitProjection();
       }
     } else if (id === "automation-line" && modules.size) {
-      const fixtures = [...modules.values()].filter((item) => item.parcelStage);
+      const fixtures = c.design?.floors.flatMap((floor, index) => (!floorId || floorId === floor.id)
+        ? floor.modules.filter(item => item.parcelStage).map(item => ({ item, y: floorElevation(c.design!, index) }))
+        : []) ?? [];
       if (fixtures.length) {
         const bounds = new T.Box3();
-        for (const item of fixtures) bounds.expandByPoint(new T.Vector3(item.x, walkElevation, item.z));
+        for (const { item, y } of fixtures) bounds.expandByPoint(new T.Vector3(item.x, y + 1, item.z));
         bounds.expandByScalar(3.0);
         const framed = frameFacility(bounds, aspect, ortho ? mode : "orbit", perspective.fov);
         point.copy(framed.target);

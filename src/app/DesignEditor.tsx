@@ -30,6 +30,7 @@ import {
   populateArea,
   distributeModules,
   mobileRobots,
+  isParcelLiftPair,
   parcelStages,
   parcelStageNames,
 } from "../domain/design";
@@ -40,6 +41,8 @@ import type {
   DesignPoint,
   EquipmentKind,
 } from "../domain/design";
+import { parcelHandoff, parcelTurn } from "../domain/parcelRouting";
+import { runsParcelFlow } from "../domain/automation";
 import { Icon } from "./ui";
 const Scene = lazy(() => import("../scene/WarehouseScene"));
 type Tool = "select" | "outline" | "area" | "route";
@@ -108,6 +111,11 @@ export function DesignEditor({
   const floor = design.floors.find((f) => f.id === floorId) || design.floors[0],
     floorIndex = design.floors.indexOf(floor),
     module = floor.modules.find((m) => m.id === selected[0]);
+  const workflowFixtures = module ? design.floors.flatMap((level, index) =>
+    level.modules.filter(item => item.id !== module.id &&
+      (index === floorIndex || Math.abs(index - floorIndex) === 1 && isParcelLiftPair(item, module)))
+      .map(item => ({ id: item.id, label: index === floorIndex ? item.label : level.name + " / " + item.label }))) : [];
+  const floorEquipment = useMemo(() => new Map(floor.modules.map(item => [item.id, item])), [floor]);
   const currentConfig = useMemo(
     () => ({
       ...config,
@@ -216,9 +224,18 @@ export function DesignEditor({
       (n) => n >= rulerFeet,
     ) || Math.pow(10, Math.ceil(Math.log10(rulerFeet))),
   );
-  const labelSize = Math.max(siteWidth, siteDepth) / 70;
   const width = siteWidth + 16,
     depth = siteDepth + 16;
+  const minX = fMin("x"), maxX = fMax("x"), minZ = fMin("z"), maxZ = fMax("z");
+  function fMin(axis: "x" | "z") {
+    return Math.min(...floor.outline.map(point => point[axis]));
+  }
+  function fMax(axis: "x" | "z") {
+    return Math.max(...floor.outline.map(point => point[axis]));
+  }
+  const detailView = floor.mezzanine && tool !== "outline" && !armed;
+  const viewBox = detailView ? [minX - 4, minZ - 4, maxX - minX + 8, maxZ - minZ + 8] : [-width / 2, -depth / 2, width, depth];
+  const labelSize = Math.max(viewBox[2], viewBox[3]) / 70;
   const commit = (
     next: Design,
     size = { width: siteWidth, depth: siteDepth },
@@ -986,7 +1003,7 @@ export function DesignEditor({
                 ref={svg}
                 className="design-canvas"
                 style={{ width: `${zoom * 100}%`, minWidth: "100%" }}
-                viewBox={`${-width / 2} ${-depth / 2} ${width} ${depth}`}
+                viewBox={viewBox.join(" ")}
                 aria-label={`Editable measured plan for ${floor.name}`}
                 role="application"
                 tabIndex={0}
@@ -1296,6 +1313,20 @@ export function DesignEditor({
                     </g>
                   );
                 })}
+                <g pointerEvents="none" aria-hidden="true">
+                  {floor.modules.filter(runsParcelFlow).flatMap(item => {
+                    const source = item.sourceId && floorEquipment.get(item.sourceId);
+                    const internal = item.parcelStage === "turn" && source ? [parcelTurn(item, source)] : [];
+                    const links = [item.targetId, item.exceptionTargetId, item.irregularTargetId].flatMap(id => {
+                      const target = id && floorEquipment.get(id);
+                      return target ? [parcelHandoff(item, target).path] : [];
+                    });
+                    return [...internal, ...links].map((points, index) => (
+                      <polyline key={item.id + ":" + index} points={points.map(point => `${point.x},${point.z}`).join(" ")}
+                        fill="none" stroke="#0c568b" strokeWidth=".12" strokeDasharray=".24 .16" opacity=".77" />
+                    ));
+                  })}
+                </g>
                 {rectangle && (
                   <rect
                     x={Math.min(rectangle.a.x, rectangle.b.x)}
@@ -1484,6 +1515,16 @@ export function DesignEditor({
                         ))}
                       </select>
                     </label>
+                    <label>
+                      Floor marking
+                      <select value={module.floorMarking ?? ""} onChange={(e) =>
+                        updateModule({ floorMarking: (e.target.value || undefined) as DesignModule["floorMarking"] })}>
+                        <option value="">Area boundary</option>
+                        <option value="pedestrian">Pedestrian walkway</option>
+                        <option value="vehicle">Equipment lane</option>
+                        <option value="crossing">Marked crossing</option>
+                      </select>
+                    </label>
                     <button
                       className="button secondary small"
                       onClick={fillArea}
@@ -1654,7 +1695,8 @@ export function DesignEditor({
                       <select value={module.parcelStage || ""} onChange={(e) =>
                         updateModule({ parcelStage: (e.target.value || undefined) as DesignModule["parcelStage"] })}>
                         <option value="">Standard equipment</option>
-                        {parcelStages.map((stage) => <option key={stage} value={stage}>{parcelStageNames[stage]}</option>)}
+                        {parcelStages.filter(stage => stage !== "lift" || module.kind === "lift")
+                          .map((stage) => <option key={stage} value={stage}>{parcelStageNames[stage]}</option>)}
                       </select>
                     </label>
                     {module.parcelStage === "divert" && ([
@@ -1680,9 +1722,7 @@ export function DesignEditor({
                         }
                       >
                         <option value="">Not assigned</option>
-                        {floor.modules
-                          .filter((m) => m.id !== module.id)
-                          .map((m) => (
+                        {workflowFixtures.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.label}
                             </option>
@@ -1700,9 +1740,7 @@ export function DesignEditor({
                         }
                       >
                         <option value="">Not assigned</option>
-                        {floor.modules
-                          .filter((m) => m.id !== module.id)
-                          .map((m) => (
+                        {workflowFixtures.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.label}
                             </option>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { designWalkable, mobileRobots, robotClearance } from "./design.js";
+import { designWalkable, floorElevation, isParcelLiftPair, mobileRobots, robotClearance } from "./design.js";
 import type { DesignModule, DesignPoint } from "./design.js";
 import { parcelHandoff, parcelPathLength, parcelTurn } from "./parcelRouting.js";
 import type { WarehouseConfig } from "./warehouse.js";
@@ -61,13 +61,13 @@ export type AutomationState = {
     parcel?: { barcode: string; length: number; read: "Pending" | "Read" | "No read"; aligned?: boolean;
       capturedAt?: number; route?: "Standard" | "Exception" | "Irregular"; relabeled?: boolean };
     dwell?: number;
-    transfer?: { fromId: string; progress: number; length: number; terminal: boolean };
+    transfer?: { fromId: string; progress: number; length: number; terminal: boolean; vertical?: boolean };
   }[];
 };
 export const conveyorKinds = ["belt", "roller", "sorter"];
 export function runsParcelFlow(module: DesignModule) {
   return conveyorKinds.includes(module.kind) || !!module.parcelStage &&
-    ["induct", "bag", "carousel", "pack", "palletize"].includes(module.parcelStage);
+    ["induct", "bag", "carousel", "pack", "palletize", "lift"].includes(module.parcelStage);
 }
 export function parcelLength(module: DesignModule) {
   return conveyorKinds.includes(module.kind) ? module.depth : 1;
@@ -191,9 +191,10 @@ export function applyAutomation(
     );
   const modules = robotModules(config),
     byId = new Map(modules.map((m) => [m.module.id, m]));
+  const design = config.design!;
   const allModules = new Map(
-    config.design!.floors.flatMap((f) =>
-      f.modules.map((m) => [m.id, { module: m, floor: f }] as const),
+    design.floors.flatMap((f, index) =>
+      f.modules.map((m) => [m.id, { module: m, floor: f, index, elevation: floorElevation(design, index) }] as const),
     ),
   );
   if (command.type === "pause") {
@@ -377,7 +378,8 @@ export function applyAutomation(
   }
   if (state.paused)
     throw new Error("Resume the simulation before advancing time.");
-  const connectedFloors = new Set(config.design!.floors.filter(f => f.modules.some(module => module.parcelStage === "turn")));
+  const connectedFloors = new Set(design.floors.filter(f => f.modules.some(module =>
+    module.parcelStage === "turn" || module.parcelStage === "lift")));
   const turnLengths = new Map<string, number>();
   for (const { module } of allModules.values()) {
     const source = module.sourceId && allModules.get(module.sourceId);
@@ -537,7 +539,10 @@ export function applyAutomation(
       const route = station === "divert" && tote.parcel
         ? tote.parcel.length > .72 ? "Irregular" : tote.parcel.read === "No read" ? "Exception" : "Standard"
         : undefined;
-      const length = turnLengths.get(current.module.id) ?? (isRoutedParcel &&
+      const nextLift = current.module.targetId && allModules.get(current.module.targetId);
+      const sendingLift = nextLift && nextLift.floor !== current.floor && isParcelLiftPair(current.module, nextLift.module);
+      const length = sendingLift ? current.module.depth / 2 : current.module.parcelStage === "lift" ? current.module.depth :
+        turnLengths.get(current.module.id) ?? (isRoutedParcel &&
         (route === "Exception" && current.module.exceptionTargetId || route === "Irregular" && current.module.irregularTargetId)
           ? parcelLength(current.module) / 2 : parcelLength(current.module));
       const advanced = tote.progress + current.module.speed * 0.1;
@@ -579,9 +584,11 @@ export function applyAutomation(
         tote.parcel.route = route;
       }
       const destination = allModules.get(nextId || "");
+      const vertical = !!destination && Math.abs(destination.index - current.index) === 1 &&
+        isParcelLiftPair(current.module, destination.module) && destination.module.sourceId === current.module.id;
       if (
         !destination ||
-        destination.floor.id !== current.floor.id ||
+        (destination.floor.id !== current.floor.id && !vertical) ||
         destination.module.kind === "area" ||
         mobileRobots.includes(
           destination.module.kind as (typeof mobileRobots)[number],
@@ -602,13 +609,15 @@ export function applyAutomation(
         continue;
       }
       const next = equipmentById.get(destination.module.id);
-      const handoffLength = isRoutedParcel ? parcelPathLength(parcelHandoff(current.module, destination.module).path) : 0;
+      const handoffLength = vertical ? Math.abs(current.elevation - destination.elevation) :
+        isRoutedParcel ? parcelPathLength(parcelHandoff(current.module, destination.module).path) : 0;
       const transfer = handoffLength > .04
-        ? { fromId: current.module.id, progress: 0, length: handoffLength, terminal: !next } : undefined;
+        ? { fromId: current.module.id, progress: 0, length: handoffLength, terminal: !next, ...(vertical ? { vertical } : {}) } : undefined;
       if (next) {
+        const capacity = destination.module.parcelStage === "lift" ? 1 : next.capacity;
         if (
           !next.enabled ||
-          (byEquipment.get(next.id) || []).filter((t) => t.equipmentId === next.id && t.status !== "Delivered").length >= next.capacity
+          (byEquipment.get(next.id) || []).filter((t) => t.equipmentId === next.id && t.status !== "Delivered").length >= capacity
         ) {
           tote.status = "Waiting";
           tote.reason = next.enabled
@@ -623,7 +632,7 @@ export function applyAutomation(
           continue;
         }
         tote.equipmentId = next.id;
-        tote.progress = 0;
+        tote.progress = vertical ? destination.module.depth / 2 : 0;
         tote.dwell = undefined;
         tote.transfer = transfer;
         tote.visited.push(next.id);
@@ -678,6 +687,12 @@ export function createParcelDemoRun(config: WarehouseConfig, newId: () => string
   for (const [label, barcode, length] of [
     ["Parcel ATL-1046", "ATL-1046", .31], ["Parcel with label damage", undefined, .33], ["Long idler carton", "ATL-1057", .83],
   ] as const) state = applyAutomation(config, state, { type: "tote", equipmentId: source.id, label, barcode, length }, newId);
+  for (const other of config.design!.floors.filter(level => level.id !== floor.id)) {
+    const inlet = other.modules.find(module => module.parcelStage === "induct" && !module.sourceId);
+    if (inlet && other.modules.some(module => module.parcelStage === "lift"))
+      state = applyAutomation(config, state, { type: "tote", equipmentId: inlet.id, label: "Mezzanine order tote",
+        barcode: "MEZZ-7102", length: .44 }, newId);
+  }
   for (const { module } of robotModules(config)) {
     if (module.route.length >= 2)
       state = applyAutomation(config, state, { type: "enqueue", robotId: module.id, priority: 3 }, newId);

@@ -14,11 +14,13 @@ export function AutomationPanel({
   onChange,
   onSimulation,
   rehearsal,
+  suspended,
 }: {
   warehouse: Warehouse;
   onChange: (warehouse: Warehouse) => void;
   onSimulation: (simulation: SimulationUpdate) => void;
   rehearsal?: number;
+  suspended?: boolean;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -77,10 +79,10 @@ export function AutomationPanel({
     state.missions.some((mission) => mission.status === "Queued" || mission.status === "Running") ||
     state.robots.some((robot) => robot.charging));
   useEffect(() => {
-    if (!playing || !canPlay || !hasWork) return;
+    if (suspended || !playing || !canPlay || !hasWork) return;
     const timer = window.setInterval(() => void nextStep.current({ type: "step", seconds: 1 }, true), 1000);
     return () => window.clearInterval(timer);
-  }, [playing, canPlay, hasWork]);
+  }, [playing, canPlay, hasWork, suspended]);
   const requested = useRef(0);
   const panel = useRef<HTMLDetailsElement>(null);
   useEffect(() => {

@@ -230,13 +230,13 @@ export const equipmentCatalog = [
 ] as const;
 export type EquipmentKind = (typeof equipmentCatalog)[number]["id"];
 export const mobileRobots: EquipmentKind[] = ["amr", "agv", "tugger", "humanoid"];
-export const parcelStages = ["singulate", "gap", "align", "scan", "divert", "induct", "bag", "pack", "exception", "turn",
+export const parcelStages = ["singulate", "gap", "align", "scan", "divert", "induct", "bag", "pack", "exception", "turn", "lift",
   "irregular", "carousel", "palletize", "photo-eye"] as const;
 export const parcelStageNames: Record<(typeof parcelStages)[number], string> = {
   singulate: "Singulator", gap: "Gapper", align: "Aligner", scan: "Scan tunnel", divert: "Sorter",
   induct: "Robotic induct", bag: "Bagging / debagging", exception: "Exception station",
   irregular: "Irregulars station", carousel: "Storage carousel", palletize: "Palletizing cell", "photo-eye": "Photo eye",
-  turn: "Right-angle transfer", pack: "Packing and verification",
+  turn: "Right-angle transfer", pack: "Packing and verification", lift: "Vertical tote lift",
 };
 const pointSchema = z.object({
   x: z.number(),
@@ -260,6 +260,7 @@ export const moduleSchema = z.object({
   zone: z
     .enum(["inbound", "staging", "storage", "packing", "outbound"])
     .optional(),
+  floorMarking: z.enum(["pedestrian", "vehicle", "crossing"]).optional(),
   number: z.number().int().min(1),
   bays: z.number().int().min(1),
   levels: z.number().int().min(1),
@@ -291,6 +292,7 @@ export const floorSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/),
   name: z.string().trim().min(1).max(80),
   height: z.number().min(3),
+  mezzanine: z.literal(true).optional(),
   outline: z.array(pointSchema).min(3),
   modules: z.array(moduleSchema),
 });
@@ -385,6 +387,10 @@ export function localPoint(m: DesignModule, x: number, z: number): DesignPoint {
     x: m.x + x * Math.cos(angle) - z * Math.sin(angle),
     z: m.z + x * Math.sin(angle) + z * Math.cos(angle),
   };
+}
+export function isParcelLiftPair(a: DesignModule, b: DesignModule) {
+  return a.kind === "lift" && b.kind === "lift" && a.parcelStage === "lift" && b.parcelStage === "lift" &&
+    Math.hypot(a.x - b.x, a.z - b.z) < .05;
 }
 export function pointInside(p: DesignPoint, polygon: DesignPoint[]) {
   let inside = false;
@@ -900,6 +906,8 @@ export function generateDesignLayout(c: WarehouseConfig, includeStorage = true):
     outbound: [0, 0],
   };
   let routeChecks = 0;
+  const moduleFloors = new Map(design.floors.flatMap((floor, index) =>
+    floor.modules.map(module => [module.id, { module, index }] as const)));
   const seen = new Set<string>();
   const pad = (n: number) => String(n).padStart(2, "0");
   if (new Set(design.floors.map((f) => f.id)).size !== design.floors.length)
@@ -927,14 +935,22 @@ export function generateDesignLayout(c: WarehouseConfig, includeStorage = true):
         `${floor.name}: upper floors must lie within the ground floor footprint.`,
       );
     floor.modules.forEach((m, i) => {
+      const validWorkflowLink = (id: string, key: "sourceId" | "targetId") => {
+        if (id === m.id) return false;
+        const next = moduleFloors.get(id);
+        if (!next) return false;
+        if (next.index === fi) return true;
+        const reverse = key === "sourceId" ? "targetId" : "sourceId";
+        return Math.abs(next.index - fi) === 1 && isParcelLiftPair(m, next.module) && next.module[reverse] === m.id;
+      };
       if (
-        (m.sourceId &&
-          !floor.modules.some((n) => n.id === m.sourceId && n.id !== m.id)) ||
-        [m.targetId, m.exceptionTargetId, m.irregularTargetId].some((id) => id &&
+        (m.sourceId && !validWorkflowLink(m.sourceId, "sourceId")) ||
+        (m.targetId && !validWorkflowLink(m.targetId, "targetId")) ||
+        [m.exceptionTargetId, m.irregularTargetId].some((id) => id &&
           !floor.modules.some((n) => n.id === id && n.id !== m.id))
       )
         errors.push(
-          `${m.label}: workflow source/destination must reference another module on this floor.`,
+          `${m.label}: workflow source/destination requires fixtures on this floor or paired, aligned lifts on adjacent floors.`,
         );
       const clearance = robotClearance(m);
       if (m.route.some((p) => !designWalkable(p, floor, m.id, clearance)))

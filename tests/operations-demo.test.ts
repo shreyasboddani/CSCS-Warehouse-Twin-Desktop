@@ -4,6 +4,8 @@ import { createOperationsDemo } from "../src/domain/operationsDemo.ts";
 import { applyAutomation } from "../src/domain/automation.ts";
 import { configSchema, generateLayout, validateRecordSet } from "../src/domain/warehouse.ts";
 import { parcelHandoff, parcelPose, parcelTurn } from "../src/domain/parcelRouting.ts";
+import { demoShipment, getShipmentStage } from "../src/domain/demoShipment.ts";
+import { applyOperation, availableOperations } from "../src/domain/operations.ts";
 
 test("demo dispatches scanned parcels, holds unreadable ones and diverts oversize, with relabel recovery", () => {
   let next = 0;
@@ -12,7 +14,7 @@ test("demo dispatches scanned parcels, holds unreadable ones and diverts oversiz
   const config = configSchema.parse(demo.config);
   assert.equal(validateRecordSet(demo.records, config), null);
   assert.equal(new Set(demo.records.filter(record => record.imageUrl).map(record => record.imageUrl)).size, 8);
-  assert.equal(generateLayout(config).capacity, 768);
+  assert.equal(generateLayout(config).capacity, 984);
   const before = JSON.stringify(demo.records);
   let state = applyAutomation(config, demo.automation, { type: "demo-run" }, id);
   state = applyAutomation(config, state, { type: "equipment", equipmentId: "accumulation", enabled: false }, id);
@@ -22,7 +24,9 @@ test("demo dispatches scanned parcels, holds unreadable ones and diverts oversiz
   for (let i = 0; i < 3; i++) state = applyAutomation(config, state, { type: "step", seconds: 30 }, id);
   assert.deepEqual(state.totes.map(tote => [tote.equipmentId, tote.parcel?.route, tote.parcel?.read]), [
     ["ready", "Standard", "Read"], ["exception", "Exception", "No read"], ["irregular", "Irregular", "Read"],
+    ["carrier-parcel", undefined, "Read"],
   ]);
+  assert.deepEqual(state.totes[3].visited.filter(id => id.startsWith("parcel-lift")), ["parcel-lift-mezz", "parcel-lift-ground"]);
   assert.equal(state.missions.filter(mission => mission.status === "Completed").length, 4);
   assert.equal(state.missions.filter(mission => mission.load?.droppedAt !== undefined).length, 4);
   assert.ok(state.totes[0].visited.includes("pack-1"));
@@ -32,6 +36,31 @@ test("demo dispatches scanned parcels, holds unreadable ones and diverts oversiz
   assert.equal(state.totes[1].equipmentId, "ready");
   assert.equal(state.totes[1].parcel?.relabeled, true);
   assert.equal(JSON.stringify(demo.records), before);
+});
+
+test("the interactive training shipment conserves stock from receiving to mezzanine and dispatch", () => {
+  const id = () => crypto.randomUUID();
+  const demo = createOperationsDemo(i => `https://example.test/item-${i}.jpg`, id);
+  const warehouse = { ...demo, id: id(), events: [], version: 1, createdAt: "", updatedAt: "" };
+  const operations = ["arrive", "receive", "putaway", "pick", "pack", "arrive", "load", "dispatch"];
+  operations.forEach((type, index) => {
+    const stage = getShipmentStage(warehouse);
+    assert.equal(stage?.index, index);
+    assert.equal(stage?.operation?.type, type);
+    warehouse.records = applyOperation(warehouse, stage!.operation!, id).records;
+    assert.equal(validateRecordSet(warehouse.records, warehouse.config), null);
+  });
+  const stock = warehouse.records.filter(record => record.kind !== "Truck" && record.batch === demoShipment.lot);
+  assert.equal(stock.reduce((sum, record) => sum + record.quantity, 0), 36);
+  assert.ok(stock.every(record => record.sku === "DEMO-VAL-16" && record.source === "Example" && record.imageUrl));
+  assert.equal(stock.find(record => record.status === "Dispatched")?.quantity, 12);
+  assert.equal(getShipmentStage(warehouse)?.index, operations.length);
+  const candidate = warehouse.records.find(record => record.locationId === "STG-05")!;
+  assert.ok(availableOperations(candidate).includes("cross-dock"));
+  const dispatch = applyOperation(warehouse, { type: "cross-dock", recordId: candidate.id,
+    locationId: "OUT-01", reference: "XDOCK-OS-32" }, id);
+  assert.equal(validateRecordSet(dispatch.records, warehouse.config), null);
+  assert.ok(dispatch.records.some(record => record.reference === "XDOCK-OS-32" && record.loadedOnTruckId === "DEMO-OUT-TRUCK"));
 });
 
 test("the campus uses connected receiving and packing turns and separate sorter exits", () => {

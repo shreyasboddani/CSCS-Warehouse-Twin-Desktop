@@ -3,7 +3,7 @@ import type { DesignModule, DesignPoint } from "./design.js";
 
 export const parcelDeck = (module: DesignModule) =>
   module.kind === "staging" ? .23 :
-    ["induct", "palletize", "carousel"].includes(module.parcelStage ?? "") ? .9 : module.height;
+    ["induct", "palletize", "carousel", "lift"].includes(module.parcelStage ?? "") ? .9 : module.height;
 
 export function parcelPort(module: DesignModule, side: "in" | "out", neighbor?: DesignModule) {
   if (side === "out" && module.parcelStage === "divert" && neighbor &&

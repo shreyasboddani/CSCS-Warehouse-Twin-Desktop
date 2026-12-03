@@ -705,6 +705,7 @@ const descriptions: Record<Operation["type"], string> = {
   pick: "Allocate stock to a packing station with an order reference.",
   pack: "Complete this packing task and mark its stock ready to load.",
   load: "Load ready stock onto a docked outbound truck. Creates a cargo line and linked handling unit.",
+  "cross-dock": "Move received units straight from staging to an outbound trailer using the shipping order reference.",
   unload:
     "Return loaded cargo to a packing station and update the truck manifest. The truck and cargo must be released from any holds first.",
   count:
@@ -726,6 +727,7 @@ export function OperationDialog({
       "transfer",
       "pick",
       "load",
+      "cross-dock",
       "unload",
     ].includes(type),
     layout = generateLayout(warehouse.config);
@@ -736,7 +738,7 @@ export function OperationDialog({
         ? l.zone === "staging"
         : type === "pick" || type === "unload"
           ? l.zone === "packing"
-          : type === "load"
+          : type === "load" || type === "cross-dock"
             ? l.zone === "outbound" &&
               warehouse.records.some(
                 (r) =>
@@ -839,7 +841,7 @@ export function OperationDialog({
                 ? "Count reference / reason"
                 : "Order / movement reference"}
               <input
-                required={type === "pick" || type === "count"}
+                required={type === "pick" || type === "count" || type === "cross-dock"}
                 maxLength={80}
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}

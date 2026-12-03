@@ -6,12 +6,13 @@ import { imageSignature } from "../src/domain/media.ts";
 import { createOperationsDemo, demoItems, operationsDemoName } from "../src/domain/operationsDemo.ts";
 import type { Warehouse } from "../src/domain/warehouse.ts";
 
-const [databaseFile, photosFolder, email] = process.argv.slice(2);
-if (!databaseFile || !photosFolder || !statSync(databaseFile).isFile()) {
-  throw new Error("Usage: node --import tsx scripts/seed-operations-demo.ts existing-warehouse.db photo-folder [account-email]");
+const [databaseFile, input, email] = process.argv.slice(2);
+if (!databaseFile || !input || !statSync(databaseFile).isFile()) {
+  throw new Error("Usage: node --import tsx scripts/seed-operations-demo.ts existing-warehouse.db photo-folder|--upgrade [account-email]");
 }
-const images = demoItems.map((item, index) => {
-  const data = readFileSync(join(photosFolder, `product-${index}.jpg`));
+const upgrading = input === "--upgrade";
+const images = upgrading ? [] : demoItems.map((item, index) => {
+  const data = readFileSync(join(input, `product-${index}.jpg`));
   if (!imageSignature(data, "image/jpeg")) throw new Error(`Missing or invalid catalog image for ${item.sku}.`);
   return { id: randomUUID(), digest: createHash("sha256").update(data).digest("hex"), data: data.toString("base64") };
 });
@@ -25,10 +26,42 @@ try {
       : database.prepare("SELECT name, tenant_id FROM users").all()) as { name: string; tenant_id: string }[];
     if (accounts.length !== 1) throw new Error("Select a single local account by passing its email.");
     const account = accounts[0];
-    const existing = database.prepare("SELECT id FROM warehouses WHERE tenant_id = ? AND json_extract(payload, '$.config.name') = ?")
-      .get(account.tenant_id, operationsDemoName);
+    const existing = database.prepare("SELECT id, payload FROM warehouses WHERE tenant_id = ? AND json_extract(payload, '$.config.name') = ?")
+      .get(account.tenant_id, operationsDemoName) as { id: string; payload: string } | undefined;
+    if (upgrading && !existing) throw new Error("The original demo is missing from this account.");
     if (existing) {
-      console.log(JSON.stringify({ id: existing.id, name: operationsDemoName, action: "already present" }));
+      const warehouse = JSON.parse(existing.payload) as Warehouse;
+      if (!upgrading || warehouse.config.design?.floors.some(floor => floor.mezzanine)) {
+        console.log(JSON.stringify({ id: existing.id, name: operationsDemoName, action: "already present" }));
+      } else {
+        if (warehouse.events[0]?.action !== "Simulated warehouse created" ||
+          warehouse.events.slice(1).some(entry => !entry.action.startsWith("Simulation:")) ||
+          warehouse.records.some(record => record.source !== "Example")) {
+          throw new Error("The demo has warehouse or inventory edits. Preserve it and create a fresh demo instead.");
+        }
+        const photoUrls = demoItems.map(item => {
+          const url = warehouse.records.find(record => record.sku === item.sku && record.imageUrl)?.imageUrl;
+          const prefix = `/api/v1/warehouses/${existing.id}/images/`;
+          if (!url?.startsWith(prefix) || !database.prepare(
+            "SELECT 1 FROM record_images WHERE id=? AND warehouse_id=? AND tenant_id=?",
+          ).get(url.slice(prefix.length), existing.id, account.tenant_id)) {
+            throw new Error(`Missing saved photo for ${item.sku}.`);
+          }
+          return url;
+        });
+        const updated = createOperationsDemo(index => photoUrls[index], randomUUID);
+        const at = new Date().toISOString();
+        const next: Warehouse = {
+          ...warehouse, ...updated, version: warehouse.version + 1, updatedAt: at,
+          events: [...warehouse.events, { id: randomUUID(), at, action: "Demo campus upgraded",
+            entityId: existing.id, actor: account.name, message: "Added mezzanine picking, tote lift, dock staging and training shipment 4407." }],
+        };
+        const result = database.prepare("UPDATE warehouses SET version=?,payload=? WHERE id=? AND tenant_id=? AND version=?")
+          .run(next.version, JSON.stringify(next), existing.id, account.tenant_id, warehouse.version);
+        if (result.changes !== 1) throw new Error("The demo was just edited. Please retry.");
+        console.log(JSON.stringify({ id: next.id, name: next.config.name, action: "upgraded", records: next.records.length,
+          floors: next.config.design?.floors.length, photos: photoUrls.length }));
+      }
     } else {
       const id = randomUUID();
       const now = new Date().toISOString();

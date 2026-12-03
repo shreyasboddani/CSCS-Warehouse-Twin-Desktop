@@ -10,6 +10,7 @@ export const operationSchema = z.object({
     "pick",
     "pack",
     "load",
+    "cross-dock",
     "unload",
     "count",
     "dispatch",
@@ -55,7 +56,7 @@ export function applyOperation(
     reference: operation.reference || record.reference,
     cargo: undefined,
     loadedOnTruckId: undefined,
-    source: "Manual",
+    source: record.source === "Example" ? "Example" : "Manual",
   });
   const consume = () => {
     record.quantity -= quantity;
@@ -169,7 +170,13 @@ export function applyOperation(
       throw new Error("Choose a receiving, quality, or returns location.");
     if (!record.cargo?.length)
       throw new Error("Enter the inbound cargo manifest before receiving.");
-    for (const line of record.cargo)
+    for (const line of record.cargo) {
+      const matches = warehouse.itemMaster?.filter(item => item.sku.toLowerCase() === line.sku.toLowerCase()) ?? [];
+      const product = matches.find(item => item.unit.toLowerCase() === record.unit?.toLowerCase()) ??
+        (matches.length === 1 && !record.unit ? matches[0] : undefined);
+      const picture = record.cargo.length === 1 && record.imageUrl ? record.imageUrl : records.find(item =>
+        item.kind !== "Truck" && item.sku.toLowerCase() === line.sku.toLowerCase() &&
+        item.unit?.toLowerCase() === (product?.unit ?? record.unit)?.toLowerCase() && item.imageUrl)?.imageUrl;
       records.push({
         ...record,
         id: createId(),
@@ -177,12 +184,16 @@ export function applyOperation(
         status: "Received",
         locationId: target.id,
         sku: line.sku,
+        label: product?.name ?? line.sku,
+        unit: product?.unit ?? record.unit,
+        imageUrl: picture,
         quantity: line.quantity,
         reference: record.reference || record.id,
         cargo: undefined,
-        source: "Manual",
+        source: record.source === "Example" ? "Example" : "Manual",
         notes: "Received from " + record.id + " · cargo " + line.id,
       });
+    }
     record.status = "Dispatched";
     return {
       records,
@@ -196,7 +207,7 @@ export function applyOperation(
         " · inbound truck departed",
     };
   }
-  if (["putaway", "transfer", "pick", "load"].includes(operation.type)) {
+  if (["putaway", "transfer", "pick", "load", "cross-dock"].includes(operation.type)) {
     if (!active(record))
       throw new Error(
         "This record is expected, on hold, or already dispatched.",
@@ -236,13 +247,14 @@ export function applyOperation(
       consume();
       records.push(fresh("Packing task", "Packing", target.id));
     }
-    if (operation.type === "load") {
-      if (
-        record.kind !== "Packing task" ||
-        record.status !== "Ready" ||
-        target.zone !== "outbound"
-      )
-        throw new Error("Load a ready packing task to an outbound dock.");
+    if (operation.type === "load" || operation.type === "cross-dock") {
+      const crossDock = operation.type === "cross-dock";
+      const ready = crossDock ? record.kind === "Handling unit" && record.status === "Received" && from.zone === "staging"
+        : record.kind === "Packing task" && record.status === "Ready";
+      if (!ready || target.zone !== "outbound") throw new Error(crossDock
+        ? "Cross-docking requires received stock in staging and an outbound dock."
+        : "Load a ready packing task to an outbound dock.");
+      if (crossDock && !operation.reference?.trim()) throw new Error("Enter a cross-dock order reference.");
       const truck = records.find(
         (r) =>
           r.kind === "Truck" &&
@@ -362,10 +374,10 @@ export function availableOperations(
   if (
     record.kind === "Handling unit" &&
     record.status === "Received" &&
-    /^(STG|QC|RET)-/.test(record.locationId) &&
+    /(?:^|-)(STG|QC|RET)-\d+$/.test(record.locationId) &&
     record.quantity > 0
   )
-    actions.unshift("putaway");
+    actions.unshift("putaway", ...( /(?:^|-)STG-\d+$/.test(record.locationId) ? ["cross-dock" as const] : []));
   if (record.kind === "Packing task" && record.quantity > 0)
     actions.unshift(record.status === "Packing" ? "pack" : "load");
   if (record.kind === "Truck" && record.locationId.startsWith("OUT-"))

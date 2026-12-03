@@ -7,6 +7,8 @@ import { squareFeet, feet, meters, formatFeet } from "./domain/units";
 import { DraftList } from "./app/DraftList";
 import { AutomationPanel } from "./app/AutomationPanel";
 import type { SimulationUpdate } from "./app/AutomationPanel";
+import { ShipmentDemo } from "./app/ShipmentDemo";
+import { demoShipment } from "./domain/demoShipment";
 import { hasParcelDemo } from "./domain/automation";
 import type { DesignDraft, DraftInput } from "./domain/drafts";
 import { DesktopHome } from "./app/DesktopHome";
@@ -534,7 +536,7 @@ function Builder() {
   const [draftContext, setDraftContext] = useState<DraftInput["context"]>(),
     [draftStatus, setDraftStatus] = useState("");
 
-  const [designOpen, setDesignOpen] = useState(false);
+  const [designOpen, setDesignOpen] = useState(draftParams.get("studio") === "1");
   const [autoArrange, setAutoArrange] = useState(true);
   const [undoConfig, setUndoConfig] = useState<WarehouseConfig | null>(null);
   const [builderMode, setBuilderMode] = useState<ViewMode>("orbit");
@@ -700,6 +702,7 @@ function Builder() {
     );
   };
   const steps = ["Building", "Shelves", "Packing & trucks", "Finish"];
+  if (id && !existing) return error ? <Notice>{error}</Notice> : <div className="full-loading">Loading warehouse design…</div>;
   if (designOpen)
     return (
       <DesignEditor
@@ -1600,6 +1603,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
   } | null>(null);
   const [packagingRecord, setPackagingRecord] = useState<OperationalRecord | null>(null);
   const [rehearsal, setRehearsal] = useState(0);
+  const [shipmentOpen, setShipmentOpen] = useState(false);
   const [focusAutomation, setFocusAutomation] = useState(false);
   const modelExporter = useRef<(() => Promise<Blob>) | null>(null);
   const [expanded, setExpanded] = useState(false),
@@ -1706,6 +1710,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
       </div>
     );
   const { layout, locationById, occupiedLocations, zoneCounts, recordsByLocation, summary, items } = overview;
+  const isTrainingCampus = !preview && warehouse.records.some(record => record.id === demoShipment.inbound);
   const location = locationById.get(selected);
   const records = recordsByLocation.get(selected) || [];
   const aliases = (warehouse.config.locationMappings || []).filter((m) => m.locationId === selected);
@@ -1800,8 +1805,15 @@ function Twin({ preview = false }: { preview?: boolean }) {
         </div>
         <div className="actions">
           <a className="button secondary small" href="#inventory">Find inventory</a>
+          {isTrainingCampus && (
+            <button className="button small" aria-expanded={shipmentOpen}
+              onClick={() => setShipmentOpen(value => !value)}>
+              {shipmentOpen ? "Hide shipment walkthrough" : "Follow a shipment"}
+            </button>
+          )}
           {!preview && hasParcelDemo(warehouse.config) && (
-            <button className="button small" onClick={() => {
+            <button className={isTrainingCampus ? "button secondary small" : "button small"} onClick={() => {
+              setShipmentOpen(false);
               setSelected("");
               setAisleView(false);
               setTour(false);
@@ -1830,9 +1842,9 @@ function Twin({ preview = false }: { preview?: boolean }) {
           {!preview && (
             <Link
               className="button secondary small"
-              to={"/app/warehouses/" + id + "/edit"}
+              to={"/app/warehouses/" + id + "/edit" + (isTrainingCampus ? "?studio=1" : "")}
             >
-              Edit layout
+              {isTrainingCampus ? "Open 2D Studio" : "Edit layout"}
             </Link>
           )}
           <button
@@ -1847,6 +1859,18 @@ function Twin({ preview = false }: { preview?: boolean }) {
           </button>
         </div>
       </header>
+      {shipmentOpen && isTrainingCampus && (
+        <ShipmentDemo warehouse={warehouse} onSaved={setWarehouse} onLocate={(locationId) => {
+          if (!locationById.has(locationId)) return;
+          setFocusAutomation(false);
+          setAisleView(false);
+          setTour(false);
+          setZone("all");
+          setMode(locationId.startsWith("mezz-") ? "plan" : "orbit");
+          setSelected(locationId);
+          document.getElementById("warehouse-viewport")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }} />
+      )}
       {error && (
         <Notice>
           {error}
@@ -2247,7 +2271,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
         onAdd={preview ? undefined : () => { const location = layout.locations.find((l) => l.zone === "storage"); if (location) setEditor({ location }); }}
       />
       {!preview && <AutomationPanel key={warehouse.id} warehouse={warehouse} onChange={setWarehouse}
-        onSimulation={updateSimulation} rehearsal={rehearsal} />}
+        onSimulation={updateSimulation} rehearsal={rehearsal} suspended={shipmentOpen} />}
       <OperationsOverview
         summary={summary}
         onSelect={(id) => {
