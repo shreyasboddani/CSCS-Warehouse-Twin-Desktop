@@ -33,6 +33,8 @@ Warehouse surfaces use 4K concrete color and normal maps, layered cladding with 
 
 In **Overview → Complete building**, explore the paved truck court, perimeter road, staff parking, lighting and tree belt. Select **Loading yard** for a closer view of the docks and any parked trailer. The operations kit models docked trucks, staff, packing and inspection benches, rollers, belts, diverters, returns cages and warehouse robots. Graphics **Performance** keeps the operations equipment and uses simpler trees and building detail, smaller render targets, and fewer render passes.
 
+**Top view** and **Side view** are orthographic views. Drag to pan and scroll to zoom. Use **Fit view** to return to the current view's framing, **Roof off** to keep exterior walls visible, and **No walls** to expose the entire interior layout. In **Aisle view**, select an aisle to go directly to it. Large buildings reuse rack geometry and hide distant floating labels so the whole footprint stays readable.
+
 ## Import inventory and Item Master
 
 1. Open **Connections → CSCS data**, choose a warehouse, and select **Map location IDs**. A mapped code resolves to its aisle, rack face, bay, level and bin.

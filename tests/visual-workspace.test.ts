@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { instanceStatic } from "../src/scene/instanceStatic.ts";
+import { facilityBounds, frameFacility } from "../src/scene/cameraFraming.ts";
 import { wallSections, roofSpans } from "../src/domain/architecture.ts";
 import { defaultConfig, arrangeTemplate, generateLayout, layoutCapacity, recordSchema } from "../src/domain/warehouse.ts";
 import { designFromLayout, outlineTemplate } from "../src/domain/design.ts";
@@ -9,6 +10,30 @@ import { exportCsv, importCsv } from "../src/domain/csv.ts";
 import { searchRecords } from "../src/domain/search.ts";
 import { imageUrlSchema } from "../src/domain/media.ts";
 import { createApplication } from "../server/index.ts";
+
+test("wide and deep warehouses fit the orbit, plan and side viewports", () => {
+  for (const [width, depth] of [[846, 68], [72, 830], [55, 40]]) {
+    for (const aspect of [.65, 1.35, 2.5]) {
+      const bounds = facilityBounds(width, depth, 21, 14);
+      for (const view of ["orbit", "plan", "side"] as const) {
+        const frame = frameFacility(bounds, aspect, view, 42);
+        const half = frame.height / 2;
+        const camera = view === "orbit" ? new T.PerspectiveCamera(42, aspect, .075, 12000)
+          : new T.OrthographicCamera(-half * aspect, half * aspect, half, -half, .3, 12000);
+        if (view === "plan") camera.up.set(0, 0, -1);
+        camera.position.copy(frame.position);
+        camera.lookAt(frame.target);
+        camera.updateMatrixWorld();
+        for (const x of [bounds.min.x, bounds.max.x])
+          for (const y of [bounds.min.y, bounds.max.y])
+            for (const z of [bounds.min.z, bounds.max.z]) {
+              const projected = new T.Vector3(x, y, z).project(camera);
+              assert.ok(Math.abs(projected.x) < .94 && Math.abs(projected.y) < .94, `${width}×${depth} · ${view} · ${aspect}`);
+            }
+      }
+    }
+  }
+});
 
 test("5000 industrial parts share geometry and preserve exact per-instance selection", () => {
   const root = new T.Group(), geometry = new T.BoxGeometry(1, 1, 1), material = new T.MeshStandardMaterial();

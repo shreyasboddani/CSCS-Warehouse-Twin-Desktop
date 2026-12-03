@@ -63,10 +63,12 @@ export function buildWarehouseWorld({
   }
   const layout = layoutOverride || generateLayout(c),
     root = new T.Group(),
+    farWalls = new T.Group(),
     interiorShell = new T.Group(),
     ceiling = new T.Group();
   root.name = c.name || "Warehouse";
-  root.add(interiorShell, ceiling);
+  farWalls.name = "Far exterior walls";
+  root.add(farWalls, interiorShell, ceiling);
   const geometries = new Set<T.BufferGeometry>(),
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>();
@@ -148,7 +150,7 @@ export function buildWarehouseWorld({
   };
   materials.add(m.floor);
   const resources = { geometries, materials, textures };
-  const architecture = buildingFinishes(resources, efficientAssets ? undefined : models?.shell);
+  const architecture = buildingFinishes(resources, models?.shell, efficientAssets);
   const modeled = models && renderModels(models, resources, c.rackFinish, efficientAssets);
   const operations = modeled?.operations;
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
@@ -307,13 +309,13 @@ export function buildWarehouseWorld({
     truck: operations?.get("DockTruck"), finishes: models?.yard,
   });
   // Architectural perimeter walls with continuous clerestory glazing.
-  architecture.wall(root, { x: -c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2 });
+  architecture.wall(farWalls, { x: -c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2 });
   if (c.template !== "l-flow") architecture.wall(interiorShell, {
     x: c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2,
   });
   for (let z = front + 2; z < back - 1; z += 5) {
     box(
-      root,
+      farWalls,
       -c.width / 2 + 0.14,
       wallHeight / 2,
       z,
@@ -323,7 +325,7 @@ export function buildWarehouseWorld({
       m.navy,
     );
     box(
-      root,
+      farWalls,
       -c.width / 2 + 0.16,
       wallHeight - 1.2,
       z,
@@ -346,12 +348,12 @@ export function buildWarehouseWorld({
   function dockWall(parent: T.Object3D, z: number, coordinates: number[], edge: number) {
     let start = -edge;
     for (const door of [...coordinates].sort((a, b) => a - b)) {
-      const left = door - 1.6;
+      const left = Math.max(start, door - 1.50);
       architecture.wall(parent, {
         x: (start + left) / 2, z, bottom: 0, height: wallHeight, span: left - start,
       });
-      architecture.wall(parent, { x: door, z, bottom: 3.7, height: wallHeight - 3.7, span: 3.2 });
-      start = door + 1.6;
+      architecture.wall(parent, { x: door, z, bottom: 3.63, height: wallHeight - 3.63, span: 3 });
+      start = Math.min(edge, door + 1.50);
     }
     architecture.wall(parent, {
       x: (start + edge) / 2, z, bottom: 0, height: wallHeight, span: edge - start,
@@ -359,7 +361,7 @@ export function buildWarehouseWorld({
   }
   const inboundDoors = layout.locations.filter((l) => l.zone === "inbound");
   const outboundDoors = layout.locations.filter((l) => l.zone === "outbound");
-  dockWall(root, front,
+  dockWall(farWalls, front,
     [...inboundDoors, ...(c.template === "u-flow" ? outboundDoors : [])].map((door) => door.x), c.width / 2);
   dockWall(interiorShell, back, c.template === "through" ? outboundDoors.map((door) => door.x) : [], c.width / 2);
   if (c.template === "l-flow") {
@@ -372,18 +374,18 @@ export function buildWarehouseWorld({
   // Trusses, translucent roof lights, high-bay lamps.
   // A continuous perimeter frame keeps the building legible in both exterior and cutaway views.
   for (const x of [-c.width / 2, c.width / 2]) {
-    const parent = x < 0 ? root : interiorShell;
+    const parent = x < 0 ? farWalls : interiorShell;
     box(parent, x, wallHeight - 0.18, 0, 0.32, 0.38, c.depth, m.navy);
-    box(parent, x, 0.45, 0, 0.23, 0.9, c.depth, m.steel);
+    if (x < 0 || c.template !== "l-flow") box(parent, x, 0.45, 0, 0.23, 0.9, c.depth, m.steel);
   }
   for (const z of [front, back]) {
-    const parent = z === front ? root : interiorShell;
+    const parent = z === front ? farWalls : interiorShell;
     box(parent, 0, wallHeight - 0.18, z, c.width, 0.38, 0.32, m.navy);
     for (let x = -c.width / 2 + 0.5; x < c.width / 2; x += 1.2)
       box(parent, x, wallHeight - 1.2, z - 0.11, 0.018, 1.6, 0.03, m.steel);
   }
   plaque(
-    root,
+    farWalls,
     "CSCS  |  WAREHOUSE TWIN",
     0,
     wallHeight - 1.4,
@@ -425,7 +427,7 @@ export function buildWarehouseWorld({
   // Service fixtures provide architectural scale without pretending to be tracked operational assets.
   for (let z = front + 3; z < back - 1; z += 9) {
     box(
-      root,
+      farWalls,
       -c.width / 2 + 0.22,
       1.05,
       z,
@@ -435,14 +437,14 @@ export function buildWarehouseWorld({
       material("#c04d4b", 0.55),
       true,
     );
-    cylinder(root, -c.width / 2 + 0.24, 1.34, z, 0.04, 0.1, m.dark);
-    plaque(root, "FIRE", -c.width / 2 + 0.25, 1.7, z, 0.35, 0.18, "#a34244", [
+    cylinder(farWalls, -c.width / 2 + 0.24, 1.34, z, 0.04, 0.1, m.dark);
+    plaque(farWalls, "FIRE", -c.width / 2 + 0.25, 1.7, z, 0.35, 0.18, "#a34244", [
       0,
       Math.PI / 2,
       0,
     ]);
     box(
-      root,
+      farWalls,
       -c.width / 2 + 0.2,
       wallHeight - 0.75,
       z,
@@ -453,7 +455,7 @@ export function buildWarehouseWorld({
     );
     for (let v = -0.2; v < 0.3; v += 0.08)
       box(
-        root,
+        farWalls,
         -c.width / 2 + 0.285,
         wallHeight - 0.75,
         z + v,
@@ -464,9 +466,9 @@ export function buildWarehouseWorld({
       );
   }
   const sideDoorZ = back - 2;
-  box(root, -c.width / 2 + 0.13, 1.15, sideDoorZ, 0.08, 2.3, 1.1, m.navy, true);
+  box(farWalls, -c.width / 2 + 0.13, 1.15, sideDoorZ, 0.08, 2.3, 1.1, m.navy, true);
   box(
-    root,
+    farWalls,
     -c.width / 2 + 0.18,
     1.05,
     sideDoorZ - 0.32,
@@ -476,7 +478,7 @@ export function buildWarehouseWorld({
     m.steel,
   );
   plaque(
-    root,
+    farWalls,
     "EXIT",
     -c.width / 2 + 0.2,
     2.55,
@@ -486,9 +488,10 @@ export function buildWarehouseWorld({
     "#328975",
     [0, Math.PI / 2, 0],
   );
-  for (let x = -c.width / 2 + 3; x < c.width / 2; x += 6) {
+  const trussSpacing = efficientAssets ? 12 : 6;
+  for (let x = -c.width / 2 + 3; x < c.width / 2; x += trussSpacing) {
     box(ceiling, x, wallHeight, 0, 0.12, 0.25, c.depth, m.steel);
-    for (let z = front + 2; z < back - 2; z += 4) {
+    for (let z = front + 2; z < back - 2; z += efficientAssets ? 12 : 4) {
       rod(
         ceiling,
         new T.Vector3(x, wallHeight, z),
@@ -510,10 +513,10 @@ export function buildWarehouseWorld({
       cylinder(ceiling, x, wallHeight - 0.65, z, 0.018, 0.4, m.steel);
     }
   }
-  box(ceiling, 0, wallHeight + 0.17, 0, c.width, 0.08, c.depth, m.white);
-  for (let x = -c.width / 2 + 2; x < c.width / 2; x += 4) {
-    box(ceiling, x, wallHeight + 0.25, 0, 3.8, 0.15, c.depth, m.white);
-    box(ceiling, x, wallHeight + 0.34, 0, 0.85, 0.03, c.depth - 2, m.glass);
+  box(ceiling, 0, wallHeight + 0.17, 0, c.width, 0.14, c.depth, m.white);
+  for (let x = -c.width / 2 + 2; x < c.width / 2 - .25; x += efficientAssets ? 8 : 4) {
+    box(ceiling, x, wallHeight + 0.28, 0, .075, .09, c.depth - .12, m.steel);
+    if (x + 1 < c.width / 2) box(ceiling, x + .7, wallHeight + 0.26, 0, 0.85, 0.033, c.depth - 2, m.glass);
   }
   // Restraint, floor plans, and named work zones.
   for (const zone of zones) {
@@ -575,7 +578,8 @@ export function buildWarehouseWorld({
         box(rackGroup, rack.x + dx, 0.035, z, 0.22, 0.07, 0.22, m.navy);
         box(rackGroup, rack.x + dx, 0.38, z, 0.12, 0.7, 0.13, m.yellow);
       }
-      for (let y = 0.5; y < rack.height; y += 0.9) {
+      for (let y = 0.5; (!efficientAssets || b === 0 || b === c.bays || b % 4 === 0) &&
+        y < rack.height; y += efficientAssets ? 1.8 : 0.9) {
         rod(
           rackGroup,
           new T.Vector3(rack.x - 0.58, y, z),
@@ -646,7 +650,7 @@ export function buildWarehouseWorld({
     const centerX =
       rack.side === "L" ? rack.x + c.aisleWidth / 2 + 0.6 : undefined;
     if (centerX !== undefined) {
-      const sign = aisleNumber(rack.aisle, centerX, rack.height + 1.2, rack.z - rack.length / 2);
+      const sign = aisleNumber(rack.aisle, centerX, rack.height + 1.2, rack.z - rack.length / 2, efficientAssets);
       root.add(sign.sprite);
       textures.add(sign.texture);
       materials.add(sign.material);
@@ -860,11 +864,15 @@ export function buildWarehouseWorld({
   for (const l of layout.locations.filter(
     (l) => l.zone === "inbound" || l.zone === "outbound",
   )) {
+    const anchor = new T.Group();
     const dock = new T.Group();
     const pose = dockPose(l, c);
-    dock.position.set(pose.x, 0, pose.z);
-    dock.rotation.y = pose.rotation;
-    root.add(dock);
+    anchor.position.set(pose.x, 0, pose.z);
+    anchor.rotation.y = pose.rotation;
+    root.add(anchor);
+    (pose.rotation === 0 ? farWalls : interiorShell).add(dock);
+    dock.position.copy(anchor.position);
+    dock.rotation.copy(anchor.rotation);
     for (const x of [-1.38, 1.38]) {
       box(dock, x, 1.72, 0, 0.22, 3.5, 0.34, m.navy);
       box(dock, x, 0.55, -0.2, 0.23, 0.8, 0.3, m.dark, true);
@@ -884,18 +892,18 @@ export function buildWarehouseWorld({
     );
     for (let y = shutterBottom + 0.15; y < 3.4; y += 0.18)
       box(dock, 0, y, -0.01, 2.6, 0.02, 0.03, m.white);
-    box(dock, 0, 0.09, -0.8, 2.3, 0.18, 1.5, m.navy);
+    box(anchor, 0, 0.09, -0.8, 2.3, 0.18, 1.5, m.navy);
     for (const x of [-1.8, 1.8]) {
-      cylinder(dock, x, -0.11, -0.55, 0.095, 0.96, m.yellow);
-      cylinder(dock, x, -0.09, -0.55, 0.099, 0.12, m.dark);
+      cylinder(anchor, x, -0.11, -0.55, 0.095, 0.96, m.yellow);
+      cylinder(anchor, x, -0.09, -0.55, 0.099, 0.12, m.dark);
     }
     for (const x of [-1.7, 1.7])
-      box(dock, x, -0.57, -4.5, 0.075, 0.022, 8, m.white);
+      box(anchor, x, -0.57, -4.5, 0.075, 0.022, 8, m.white);
     for (let y = 0.2; y < 3.4; y += 0.12)
       box(dock, -1.52, y, -0.11, 0.13, 0.02, 0.14, m.yellow);
     for (let z = -1; z > -8; z -= 1.5)
-      box(dock, 0, -0.57, z, 0.08, 0.018, 0.6, m.yellow);
-    plaque(dock, l.code, 0, -0.56, -9, 1.5, 0.55, "#294966", [
+      box(anchor, 0, -0.57, z, 0.08, 0.018, 0.6, m.yellow);
+    plaque(anchor, l.code, 0, -0.56, -9, 1.5, 0.55, "#294966", [
       -Math.PI / 2,
       0,
       0,
@@ -906,16 +914,15 @@ export function buildWarehouseWorld({
     bind(dock, l.id);
     const staged = dockHandling.has(l.id);
     if (staged) {
-      pallet(dock, 0, 2.1, l.id);
-      bind(dock, l.id);
+      pallet(anchor, 0, 2.1, l.id);
     }
     if (hasTruck) {
       const vehicle = new T.Group();
       vehicle.position.set(0, -0.6, 0);
-      dock.add(vehicle);
+      anchor.add(vehicle);
       if (!placeOperation(operations, "DockTruck", vehicle)) assets.truck(vehicle);
-      bind(vehicle, l.id);
     }
+    bind(anchor, l.id);
   }
   // A parked electric lift provides scale; it is a visual fixture, not a tracked asset.
   const forklift = new T.Group();
@@ -935,15 +942,20 @@ export function buildWarehouseWorld({
   highlight.name = "Selection highlight";
   highlight.castShadow = false;
   // Spatially grouped instancing retains detailed parts with one shared vertex buffer.
-  instanceStatic(root, new Set([ground, highlight]), [ceiling, interiorShell, yard]);
+  instanceStatic(root, new Set([ground, highlight]), [ceiling, interiorShell, farWalls, yard]);
   const originalShellMaterials = new Map<T.Mesh, T.Material | T.Material[]>(),
     ghosts = new Map<T.Material, T.Material>();
   interiorShell.traverse((object) => {
     if (object instanceof T.Mesh)
       originalShellMaterials.set(object, object.material);
   });
-  const setShell = (solid: boolean) => {
-    interiorShell.visible = true;
+  let lastShell: string | undefined;
+  const setShell = (style: "solid" | "cutaway" | "hidden") => {
+    if (style === lastShell) return;
+    lastShell = style;
+    farWalls.visible = interiorShell.visible = style !== "hidden";
+    if (style === "hidden") return;
+    const solid = style === "solid";
     originalShellMaterials.forEach((original, object) => {
       const ghost = (mat: T.Material) => {
         let value = ghosts.get(mat);

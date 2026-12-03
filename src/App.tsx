@@ -73,6 +73,9 @@ import type { Operation } from "./domain/operations";
 import { operationalSummary } from "./domain/summary";
 const isDesktop = /\bElectron\//.test(navigator.userAgent);
 const Scene = lazy(() => import("./scene/WarehouseScene"));
+const warehouseViews = [
+  ["orbit", "Overview"], ["plan", "Top view"], ["side", "Side view"], ["walk", "Walk"],
+] as const satisfies readonly (readonly [ViewMode, string])[];
 const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Something went wrong.";
 const SceneView = memo(function SceneView(props: React.ComponentProps<typeof Scene>) {
@@ -133,8 +136,7 @@ function Shell() {
             <small>Workspace</small>
           </div>
         </div>
-        <small className="nav-label">YOUR OPERATIONS</small>
-        <nav>
+        <nav aria-label="Workspace">
           <NavLink to="/app" end>
             <Icon name="grid" />
             Warehouses
@@ -1122,17 +1124,13 @@ function Builder() {
             </button>
           </div>
           <div className="builder-view-controls segmented">
-            {(["orbit", "plan", "walk"] as ViewMode[]).map((view) => (
+            {warehouseViews.map(([view, label]) => (
               <button
                 key={view}
                 className={builderMode === view ? "active" : ""}
                 onClick={() => setBuilderMode(view)}
               >
-                {view === "orbit"
-                  ? "3D layout"
-                  : view === "plan"
-                    ? "Floor plan"
-                    : "Walk inside"}
+                {view === "orbit" ? "3D layout" : label}
               </button>
             ))}
           </div>
@@ -1602,6 +1600,15 @@ function Twin({ preview = false }: { preview?: boolean }) {
   const modelExporter = useRef<(() => Promise<Blob>) | null>(null);
   const [expanded, setExpanded] = useState(false),
     [exporting, setExporting] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('[role="dialog"]'))
+        setExpanded(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [expanded]);
   const { id } = useParams(),
     [warehouse, setWarehouse] = useState<Warehouse | null>(() => {
       if (!preview) return null;
@@ -1772,9 +1779,10 @@ function Twin({ preview = false }: { preview?: boolean }) {
           </Link>
           <h1>{warehouse.config.name}</h1>
           <p>
-            {warehouse.config.site} <span>·</span> {formatFeet(warehouse.config.width)} ×{" "}
+            {warehouse.config.site && <>{warehouse.config.site} <span>·</span>{" "}</>}
+            {formatFeet(warehouse.config.width)} ×{" "}
             {formatFeet(warehouse.config.depth)} ft <span>·</span>{" "}
-            {layout.capacity} storage locations
+            {layout.capacity.toLocaleString()} storage locations
           </p>
         </div>
         <div className="actions">
@@ -1860,7 +1868,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
                 }}>
                 Aisle view
               </button>
-              {(["orbit", "plan", "walk"] as ViewMode[]).map((m) => (
+              {warehouseViews.map(([m, label]) => (
                 <button
                   key={m}
                   className={mode === m && (!aisleView || !!selected) ? "active" : ""}
@@ -1870,11 +1878,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
                     setAisleView(false); setMode(m);
                   }}
                 >
-                  {m === "orbit"
-                    ? "Overview"
-                    : m === "plan"
-                      ? "Top view"
-                      : "Walk"}
+                  {label}
                 </button>
               ))}
             </div>
@@ -1958,14 +1962,14 @@ function Twin({ preview = false }: { preview?: boolean }) {
               </div>
             </div>
           )}
-          {(zone === "all" || zone === "storage") && (
+          {!!occupiedLocations.size && (zone === "all" || zone === "storage") && (
             <span className="carton-legend"><i /> Stock without a rendered carton</span>
           )}
           <div className="viewport-footer">
             <span>
               {mode === "walk"
                 ? "WASD / arrow keys to move · Drag to look · Click a bin or the floor"
-                : mode === "plan"
+                : mode === "plan" || mode === "side"
                   ? "Drag to pan · Scroll to zoom · Click a location to inspect"
                   : "Drag to orbit · Scroll to zoom · Click a location to inspect"}
             </span>

@@ -85,6 +85,8 @@ def main():
         if not camera or camera.type != "CAMERA":
             raise ValueError("The model does not contain a warehouse viewport camera.")
         aspect = max(.5, min(3.5, float(camera.get("aspect", 16 / 9))))
+        if camera.data.type == "ORTHO" and camera.get("orthoHeight"):
+            camera.data.ortho_scale = float(camera["orthoHeight"]) * max(1, aspect)
         aisle = bool(camera.get("interior", False))
     else:
         camera_data = bpy.data.cameras.new("Warehouse overview")

@@ -74,6 +74,12 @@ export default function WarehouseScene({
   }
   const [exterior, setExterior] = useState<ShellView>("cutaway");
   const [floorId, setFloorId] = useState(initialFloorId || "");
+  const [aisleNumber, setAisleNumber] = useState("");
+  const aisleOptions = useMemo(() => config.design
+    ? [...new Set(config.design.floors.filter((floor) => !floorId || floor.id === floorId)
+      .flatMap((floor) => floor.modules.filter((module) => module.kind === "aisle").map((module) => module.number)))].sort((a,b) => a-b)
+    : Array.from({ length: config.aisles }, (_, index) => index + 1), [config, floorId]);
+  const target = selected || (focus === "aisle-view" && aisleNumber ? focus + ":" + aisleNumber : focus);
   useEffect(() => {
     queueMicrotask(() => setFloorId(initialFloorId || ""));
   }, [initialFloorId]);
@@ -127,8 +133,8 @@ export default function WarehouseScene({
     controller.current?.setAutomation(automation);
   }, [automation, config, records, itemMaster, models, compact, designPreview, attempt, quality]);
   useEffect(() => {
-    controller.current?.focus(selected || focus, mode, floorId || undefined);
-  }, [selected, focus, mode, config, records, itemMaster, models, attempt, floorId, quality]);
+    controller.current?.focus(target, mode, floorId || undefined);
+  }, [target, mode, config, records, itemMaster, models, attempt, floorId, quality]);
   useEffect(() => {
     controller.current?.setExterior(exterior);
   }, [exterior, config, records, itemMaster, models, attempt, quality]);
@@ -183,6 +189,9 @@ export default function WarehouseScene({
                 <option value="efficient">Performance</option>
               </select>
             </label>
+            <button type="button" disabled={models === undefined} onClick={() => controller.current?.fitView()}>
+              Fit view
+            </button>
             {window.warehouseDesktop && !designPreview && (
               <>
                 <button type="button" disabled={rendering || models === undefined}
@@ -257,33 +266,31 @@ export default function WarehouseScene({
               <span>Click the floor to walk there</span>
             ) : null}
           </div>
-          {mode !== "walk" && (selected || focus !== "aisle-view") && (
-            <div className="shell-toggle">
-              <button
-                className={exterior === "cutaway" ? "active" : ""}
-                aria-pressed={exterior === "cutaway"}
-                onClick={() => setExterior("cutaway")}
-              >
-                Interior cutaway
+          <div className="shell-toggle" role="group" aria-label="Building visibility">
+            {([
+              ["cutaway", "Cutaway"], ["building", "Complete building"],
+              ["roofless", "Roof off"], ["open", "No walls"],
+            ] as const).map(([value, label]) => (
+              <button key={value} className={exterior === value ? "active" : ""}
+                aria-pressed={exterior === value} onClick={() => setExterior(value)}>{label}</button>
+            ))}
+            {mode === "orbit" && (
+              <button className={exterior === "yard" ? "active" : ""} aria-pressed={exterior === "yard"}
+                onClick={() => { callbacks.current.onSelect?.(""); setExterior("yard"); }}>
+                Loading yard
               </button>
-              <button
-                className={exterior === "building" ? "active" : ""}
-                aria-pressed={exterior === "building"}
-                onClick={() => setExterior("building")}
-              >
-                Complete building
-              </button>
-              {mode === "orbit" && (
-                <button className={exterior === "yard" ? "active" : ""} aria-pressed={exterior === "yard"}
-                  onClick={() => {
-                    callbacks.current.onSelect?.("");
-                    setExterior("yard");
-                  }}>
-                  Loading yard
-                </button>
-              )}
-            </div>
-          )}
+            )}
+            {focus === "aisle-view" && !selected && aisleOptions.length > 1 && (
+              <select aria-label="Aisle to view" value={aisleOptions.includes(Number(aisleNumber)) ? aisleNumber : ""}
+                onChange={(event) => {
+                  setAisleNumber(event.target.value);
+                  if (exterior === "yard") setExterior("cutaway");
+                }}>
+                <option value="">First aisle</option>
+                {aisleOptions.map((number) => <option value={number} key={number}>Aisle {number}</option>)}
+              </select>
+            )}
+          </div>
           <div className="scene-compass">
             <span>N</span>
             <i />

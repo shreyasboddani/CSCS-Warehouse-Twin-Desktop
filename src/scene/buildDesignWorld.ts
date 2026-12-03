@@ -103,7 +103,7 @@ export function buildDesignWorld({
   }
   materials.add(floorMat);
   const resources = { geometries, materials, textures };
-  const architecture = buildingFinishes(resources, efficientAssets ? undefined : models?.shell);
+  const architecture = buildingFinishes(resources, models?.shell, efficientAssets);
   const modeled = models && renderModels(models, resources, c.rackFinish, efficientAssets);
   const operations = modeled?.operations;
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
@@ -233,6 +233,9 @@ export function buildDesignWorld({
   instanceStatic(yard);
   const dockedTrucks = new Set(records.filter((record) =>
     record.kind === "Truck" && ["At dock", "On hold"].includes(record.status)).map((record) => record.locationId));
+  const labelMaterials = new Map<string, T.MeshBasicMaterial>();
+  const labelPlane = new T.PlaneGeometry(1, 1);
+  geometries.add(labelPlane);
   const label = (
     parent: T.Object3D,
     text: string,
@@ -241,22 +244,27 @@ export function buildDesignWorld({
     z: number,
     w: number,
   ) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 128;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#eef4fa";
-    ctx.fillRect(0, 0, 512, 128);
-    ctx.fillStyle = "#27405d";
-    ctx.font = "600 42px Arial";
-    ctx.textAlign = "center";
-    ctx.fillText(text.slice(0, 24), 256, 78);
-    const texture = new T.CanvasTexture(canvas);
-    const mat = new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide });
-    materials.add(mat);
-    const geo = new T.PlaneGeometry(w, w / 4);
-    geometries.add(geo);
-    const mesh = new T.Mesh(geo, mat);
+    let mat = labelMaterials.get(text);
+    if (!mat) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#eef4fa";
+      ctx.fillRect(0, 0, 256, 64);
+      ctx.fillStyle = "#27405d";
+      ctx.font = "600 21px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(text.slice(0, 24), 128, 39);
+      const texture = new T.CanvasTexture(canvas);
+      texture.colorSpace = T.SRGBColorSpace;
+      textures.add(texture);
+      mat = new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide });
+      materials.add(mat);
+      labelMaterials.set(text, mat);
+    }
+    const mesh = new T.Mesh(labelPlane, mat);
+    mesh.scale.set(w, w / 4, 1);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y, z);
     parent.add(mesh);
@@ -280,24 +288,30 @@ export function buildDesignWorld({
     if (fi) slab(group, fi, elevation, 0.3, floorMat);
     architecture.floorJoints(group, f.outline, elevation);
     slab(roof, fi, elevation + f.height, 0.15, white);
+    const facadeGroups: T.Group[] = [];
     for (let j = 0; j < f.outline.length; j++) {
       const a = f.outline[j],
         b = f.outline[(j + 1) % f.outline.length],
         length = Math.hypot(a.x - b.x, a.z - b.z),
         angle = -Math.atan2(b.z - a.z, b.x - a.x);
       const glazed = f.height >= 6;
+      const facadeGroup = new T.Group();
+      facadeGroup.userData.cutaway = Math.abs(a.x + b.x) > Math.abs(a.z + b.z) ?
+        a.x + b.x >= 0 : a.z + b.z >= 0;
+      wallGroup.add(facadeGroup);
+      facadeGroups.push(facadeGroup);
       const bodyTop = glazed ? f.height - 1.8 : f.height;
       const sections = wallSections(f, j, bodyTop);
-      for (const section of sections) architecture.wall(wallGroup, {
+      for (const section of sections) architecture.wall(facadeGroup, {
         x: section.x, z: section.z, bottom: elevation + section.bottom,
         height: section.height, span: section.width, rotation: section.rotation,
         floorElevation: elevation,
       });
       if (glazed) {
-        const ribbon = box(wallGroup, (a.x + b.x) / 2, elevation + f.height - 1.3,
+        const ribbon = box(facadeGroup, (a.x + b.x) / 2, elevation + f.height - 1.3,
           (a.z + b.z) / 2, length, 1, 0.1, glass);
         ribbon.rotation.y = angle;
-        const cap = box(wallGroup, (a.x + b.x) / 2, elevation + f.height - 0.4,
+        const cap = box(facadeGroup, (a.x + b.x) / 2, elevation + f.height - 0.4,
           (a.z + b.z) / 2, length, 0.8, 0.2, white);
         cap.rotation.y = angle;
       }
@@ -306,16 +320,16 @@ export function buildDesignWorld({
         const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
         const section = sections.find((v) => Math.hypot(v.x - x, v.z - z) <= v.width / 2 + 0.001);
         if (section) {
-          const rib = box(wallGroup, x, elevation + section.bottom + section.height / 2,
+          const rib = box(facadeGroup, x, elevation + section.bottom + section.height / 2,
             z, 0.032, section.height, 0.21, steel);
           rib.rotation.y = angle;
         }
         if (glazed) {
-          const mullion = box(wallGroup, x, elevation + f.height - 1.3, z, 0.06, 1.1, 0.15, dark);
+          const mullion = box(facadeGroup, x, elevation + f.height - 1.3, z, 0.06, 1.1, 0.15, dark);
           mullion.rotation.y = angle;
         }
       }
-      const fascia = box(wallGroup, (a.x + b.x) / 2, elevation + f.height - 0.12,
+      const fascia = box(facadeGroup, (a.x + b.x) / 2, elevation + f.height - 0.12,
         (a.z + b.z) / 2, length, 0.25, 0.25, dark);
       fascia.rotation.y = angle;
     }
@@ -423,7 +437,8 @@ export function buildDesignWorld({
               box(g, x + dx, 0.035, z, 0.22, 0.07, 0.22, dark);
               box(g, x + dx, 0.38, z, 0.12, 0.7, 0.13, yellow);
             }
-            for (let y = 0.5; y < h; y += 0.9) {
+            for (let y = 0.5; (!efficientAssets || b === 0 || b === m.bays || b % 4 === 0) &&
+              y < h; y += efficientAssets ? 1.8 : .9) {
               rod(
                 g,
                 new T.Vector3(x - 0.58, y, z),
@@ -443,7 +458,7 @@ export function buildDesignWorld({
           for (
             let b = 1;
             b <= m.bays;
-            b += Math.max(1, Math.ceil(m.bays / 24))
+            b += Math.max(1, Math.ceil(m.bays / (efficientAssets ? 5 : 24)))
           ) {
             const z = (b - (m.bays + 1) / 2) * 2.4;
             label(g, `B${String(b).padStart(2, "0")}`, x, 0.025, z, 1);
@@ -465,6 +480,7 @@ export function buildDesignWorld({
           0,
           m.levels * 1.25 + 1.5,
           -m.bays * 1.2,
+          efficientAssets,
         );
         g.add(sign.sprite);
         textures.add(sign.texture);
@@ -718,7 +734,7 @@ export function buildDesignWorld({
       }
     }
     instanceStatic(group);
-    instanceStatic(wallGroup);
+    instanceStatic(wallGroup, new Set(), facadeGroups);
     instanceStatic(roof);
   });
   const highlightMat = new T.MeshBasicMaterial({
@@ -734,7 +750,12 @@ export function buildDesignWorld({
   interiorShell.traverse((o) => {
     if (o instanceof T.Mesh) original.set(o, o.material);
   });
-  const setShell = (solid: boolean) => {
+  let lastShell: string | undefined;
+  const setShell = (style: "solid" | "cutaway" | "hidden") => {
+    if (style === lastShell) return;
+    lastShell = style;
+    interiorShell.visible = style !== "hidden";
+    if (style === "hidden") return;
     original.forEach((mat, mesh) => {
       const ghost = (m: T.Material) => {
         let g = ghosts.get(m);
@@ -748,12 +769,7 @@ export function buildDesignWorld({
         }
         return g;
       };
-      const keepSolid =
-        solid ||
-        (mesh.position.x < -0.5 &&
-          Math.abs(mesh.position.x) > Math.abs(mesh.position.z)) ||
-        (mesh.position.z < -0.5 &&
-          Math.abs(mesh.position.z) >= Math.abs(mesh.position.x));
+      const keepSolid = style === "solid" || !mesh.parent?.userData.cutaway;
       mesh.material = keepSolid
         ? mat
         : Array.isArray(mat)

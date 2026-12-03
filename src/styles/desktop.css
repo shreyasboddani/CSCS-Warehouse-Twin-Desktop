@@ -310,3 +310,181 @@
   .desktop-client .packaging-dimensions { grid-template-columns: 1fr; }
   .desktop-client .packaging-form { grid-template-columns: 1fr; }
 }
+
+/* Frosted navigation, work surfaces and controls share a cooler, quieter palette. */
+.desktop-client {
+  --desktop-ink: #172238;
+  --desktop-muted: #536279;
+  --desktop-brand: #285bca;
+  --glass-edge: rgb(255 255 255 / 90%);
+  --glass-outline: rgb(119 146 190 / 23%);
+  --glass-surface: linear-gradient(150deg, rgb(255 255 255 / 94%), rgb(239 246 255 / 77%));
+  --glass-surface-dense: linear-gradient(150deg, rgb(255 255 255 / 97%), rgb(239 246 255 / 94%));
+  --glass-shadow: inset 0 1px 0 #fff, 0 1px 2px #1e345014, 0 18px 50px -28px #2d508064;
+  color-scheme: light;
+}
+.desktop-client body {
+  background:
+    radial-gradient(ellipse at 11% -9%, #e8e5fb 0%, transparent 42%),
+    radial-gradient(ellipse at 79% 0, #cfdef7 0%, transparent 52%),
+    radial-gradient(ellipse at 77% 76%, #dbeafa 0%, transparent 53%),
+    linear-gradient(135deg, #f6f8ff, #eff4fb 54%, #f6f8fc);
+  background-attachment: fixed;
+}
+.desktop-client :is(.page, .builder-page, .twin-page) { color: var(--desktop-ink); }
+.desktop-client .app-shell > .sidebar,
+.desktop-client :is(.inspector, .warehouse-card, .connection-card, .inventory-explorer,
+  .operations-overview, .builder-card, .builder-controls, .empty-state, .auth-form, .directory,
+  .metrics > div, .workspace-shortcuts, .archive-list, .design-canvas-panel, .design-library, .design-inspector) {
+  background: var(--glass-surface);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+.desktop-client .app-shell > .sidebar {
+  padding: 26px 18px 20px;
+  border-radius: 24px;
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--glass-outline);
+}
+.desktop-client .sidebar .brand { margin-left: 8px; }
+.desktop-client .sidebar .workspace-label {
+  margin: 29px 0 21px;
+  background: linear-gradient(145deg, #ffffffd9, #e8f1ffbb);
+  border-color: #d8e3f7;
+}
+.desktop-client .sidebar nav a {
+  min-height: 41px;
+  padding-inline: 12px;
+  gap: 11px;
+}
+.desktop-client .sidebar nav a.active {
+  background: linear-gradient(145deg, #f2f7ff, #dfebff);
+  color: #154496;
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px #adc6f049;
+}
+.desktop-client .sidebar-bottom .profile { width: 100%; text-align: left; }
+.desktop-client .page-heading h1,
+.desktop-client .builder-title h1 { font-size: clamp(31px, 3.9vw, 48px); font-weight: 700; }
+.desktop-client .twin-header { padding: 6px 0 15px; gap: 12px 23px; }
+.desktop-client .twin-header .actions { justify-content: end; align-content: center; flex-wrap: wrap; }
+.desktop-client .twin-header .actions > .button { white-space: nowrap; }
+.desktop-client .button {
+  border: 1px solid #285cb99c;
+  border-radius: 12px;
+  letter-spacing: -.012em;
+  background: linear-gradient(155deg, #5595f2 0%, #3875df 38%, #2455ba 100%);
+  box-shadow: inset 0 1px 0 #ffffff70, inset 0 -1px 0 #173e863d, 0 3px 9px #173e8730;
+}
+.desktop-client .button.secondary {
+  border-color: #c4d5efb8;
+  background: var(--glass-surface-dense);
+  color: #274576;
+  box-shadow: inset 0 1px 0 #fff, 0 3px 9px #213d6a0d;
+}
+.desktop-client .button:hover { filter: brightness(1.035); }
+.desktop-client .button:active, .desktop-client .viewport .view-tool:active { transform: translateY(1px); }
+.desktop-client .zone-nav {
+  padding: 5px;
+  border-radius: 18px;
+  background: #f5f9ffac;
+  backdrop-filter: blur(14px) saturate(125%);
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--glass-outline);
+}
+.desktop-client .zone-nav button.active {
+  background: linear-gradient(145deg, #feffff, #e5efff);
+  box-shadow: inset 0 0 0 1px #aac6f06b, 0 2px 6px #23497415;
+}
+.desktop-client :is(.viewport, .builder-preview, .design-review-scene) {
+  border: 1px solid #aebfda8f;
+  border-radius: 24px;
+  box-shadow: 0 2px 6px #27477316, 0 20px 44px -25px #1b3a7777;
+}
+.desktop-client .viewport :is(.segmented, .view-tool, .scene-quality-control, .shell-toggle, .scene-floor-control,
+  .scene-hover, .walk-pad),
+.desktop-client :is(.builder-preview, .design-review-scene) :is(.segmented, .view-tool, .scene-quality-control, .shell-toggle) {
+  border: 1px solid #ffffffcd;
+  background: linear-gradient(148deg, #fafdffeb, #e9f2ffd7);
+  box-shadow: inset 0 1px 0 #fff, 0 7px 24px #12274536;
+  backdrop-filter: blur(14px) saturate(135%);
+}
+.desktop-client :is(.viewport, .builder-preview, .design-review-scene) :is(.segmented, .shell-toggle) button {
+  min-height: 31px;
+  color: #415778;
+  white-space: nowrap;
+  font-weight: 540;
+}
+.desktop-client :is(.viewport, .builder-preview, .design-review-scene) :is(.segmented, .shell-toggle) button.active {
+  color: #174b9e;
+  background: linear-gradient(155deg, #ffffff, #eef5ff);
+  box-shadow: inset 0 0 0 1px #bed0edb7, 0 2px 6px #3154801c;
+}
+.desktop-client :is(.viewport, .builder-preview, .design-review-scene) .shell-toggle select {
+  flex: 0 1 110px;
+  width: auto;
+  min-height: 29px;
+  padding: 3px 6px;
+  margin-left: 2px;
+  background: #fff9;
+  font-size: 11px;
+}
+.desktop-client .viewport-footer {
+  color: #edf5ff;
+  background: linear-gradient(90deg, #1b2c43ef, #202e44d9);
+  letter-spacing: .012em;
+}
+.desktop-client .inspector {
+  padding: clamp(16px, 1.55vw, 24px);
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--glass-outline);
+}
+.desktop-client :is(.inspector-metrics > div, .metric-cell, .record-card, .inventory-card, .location-grid button) {
+  background: linear-gradient(150deg, #ffffffd9, #f2f7ffcc);
+  border-color: #dfe9f6;
+}
+.desktop-client .location-grid button.selected {
+  background: linear-gradient(145deg, #eff6ff, #e6eeff);
+  border-color: #9abdf1;
+}
+.desktop-client .directory { border: 1px solid var(--glass-edge); }
+.desktop-client :is(.design-header, .design-metadata, .design-toolbar, .design-floor-tabs) {
+  border: 1px solid var(--glass-edge);
+  border-radius: 15px;
+  background: var(--glass-surface);
+  box-shadow: var(--glass-shadow);
+  padding: 12px 15px;
+}
+.desktop-client :is(.design-library, .design-canvas-panel, .design-inspector) { border-radius: 17px; }
+.desktop-client .workflow-modal, .desktop-client .modal {
+  border-radius: 23px;
+  background: var(--glass-surface-dense);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 #fff, 0 24px 70px #10264b57;
+}
+.desktop-client .modal-overlay { background: #17294360; backdrop-filter: blur(8px) saturate(105%); }
+.desktop-client .desktop-home-content {
+  background:
+    radial-gradient(ellipse at 92% 40%, #294973, transparent 68%),
+    linear-gradient(148deg, #162a47, #101a30 72%);
+}
+@media (max-width: 1120px) {
+  .desktop-client .twin-header .actions { justify-content: start; }
+  .desktop-client .viewport .viewport-tools .pill { display: none; }
+}
+@media (max-width: 760px) {
+  .desktop-client body { background-attachment: scroll; }
+  .desktop-client .viewport-controls { top: 10px; }
+  .desktop-client .viewport .viewport-tools { align-self: flex-start; }
+  .desktop-client .viewport .shell-toggle,
+  .desktop-client .viewport .scene-quality-control { top: 58px; }
+  .desktop-client .viewport .shell-toggle { left: 9px; max-width: calc(100% - 156px); }
+  .desktop-client .viewport .scene-quality-control { right: 9px; }
+  .desktop-client .viewport :is(.segmented, .shell-toggle) button { padding-inline: 6px; }
+  .desktop-client :is(.page-heading, .twin-header) { align-items: flex-start; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .desktop-client :is(.sidebar, .inspector, .zone-nav, .segmented, .shell-toggle, .scene-quality-control,
+    .scene-floor-control, .modal, .viewport-footer) {
+    backdrop-filter: none !important;
+  }
+  .desktop-client .viewport :is(.segmented, .shell-toggle, .scene-quality-control, .scene-floor-control, .view-tool) {
+    background: #f1f6ff;
+  }
+}

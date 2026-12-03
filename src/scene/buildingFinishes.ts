@@ -10,7 +10,7 @@ type Resources = {
   textures: Set<T.Texture>;
 };
 
-export function buildingFinishes(resources: Resources, maps?: WarehouseModels["shell"]) {
+export function buildingFinishes(resources: Resources, maps?: WarehouseModels["shell"], lightweight = false) {
   const cladding = new T.MeshPhysicalMaterial({
     name: "Ribbed steel wall panels", color: "#cfd8dc", roughness: 0.72, metalness: 0.20, clearcoat: 0.08,
   });
@@ -27,12 +27,23 @@ export function buildingFinishes(resources: Resources, maps?: WarehouseModels["s
     name: "Floor marking paint", color: "#dfded1", roughness: 0.83, side: T.DoubleSide,
   });
   [cladding, base, trim, joints, paint].forEach((material) => resources.materials.add(material));
+  function coat(material: T.MeshStandardMaterial, surface: NonNullable<WarehouseModels["shell"]["cladding"]>) {
+    if (!lightweight) {
+      applySurfaceMaps(material, surface, resources, [1, 1]);
+      return;
+    }
+    const color = surface.map.clone();
+    color.wrapS = color.wrapT = T.RepeatWrapping;
+    color.anisotropy = 4;
+    resources.textures.add(color);
+    material.map = color;
+  }
   if (maps?.cladding) {
-    applySurfaceMaps(cladding, maps.cladding, resources, [1, 1]);
+    coat(cladding, maps.cladding);
     cladding.normalScale.setScalar(0.8);
   }
   if (maps?.concrete) {
-    applySurfaceMaps(base, maps.concrete, resources, [1, 1]);
+    coat(base, maps.concrete);
     base.normalScale.setScalar(0.52);
   }
 
@@ -97,7 +108,7 @@ export function buildingFinishes(resources: Resources, maps?: WarehouseModels["s
     const lines = new T.InstancedMesh(jointPlane, joints, segments.length);
     const dummy = new T.Object3D();
     segments.forEach(({ x, z, length, across }, i) => {
-      dummy.position.set(x, elevation + 0.0017, z);
+      dummy.position.set(x, elevation + (across ? .003 : .004), z);
       dummy.rotation.set(-Math.PI / 2, 0, across ? 0 : Math.PI / 2);
       dummy.scale.set(length, 0.014, 1);
       dummy.updateMatrix();
@@ -111,7 +122,7 @@ export function buildingFinishes(resources: Resources, maps?: WarehouseModels["s
 
   function paintArrow(parent: T.Group, x: number, z: number) {
     const mesh = new T.Mesh(arrow, paint);
-    mesh.position.set(x, 0.003, z);
+    mesh.position.set(x, 0.006, z);
     mesh.rotation.x = -Math.PI / 2;
     mesh.receiveShadow = true;
     mesh.userData.walkSurface = true;

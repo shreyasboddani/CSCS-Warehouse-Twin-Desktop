@@ -109,7 +109,7 @@ export function addYard(parent: T.Group, resources: Resources, site: SiteOptions
     tiles: T.CanvasTexture, repeat: number, grain: number, terrain = false) {
     const material = make(name, "#ffffff");
     const finish = tiles === grass ? site.finishes?.grass : tiles === asphalt ? site.finishes?.asphalt : site.finishes?.concrete;
-  if (finish) {
+    if (finish) {
       applySurfaceMaps(material, finish, resources, [w / repeat, d / repeat]);
       material.normalScale.setScalar(tiles === grass ? .40 : .65);
       if (simple) {
@@ -157,7 +157,8 @@ export function addYard(parent: T.Group, resources: Resources, site: SiteOptions
 
   paving("Mown grass and rolling meadow", 0, 0, 2 * (halfX + road + 53), 2 * (halfZ + road + 53),
     elevation - .145, grass, 4.6, .035, true);
-  paving("Distant field", 0, 0, width + 640, depth + 640, elevation - 2.5, grass, 12, 0);
+  const horizon = Math.max(640, Math.max(width, depth) * 4);
+  paving("Distant field", 0, 0, width + horizon, depth + horizon, elevation - 2.5, grass, 12, 0);
   const entryLength = 17;
   const arterial = halfZ + road + entryLength + 4;
   const openRoadWidth = 9.2;
