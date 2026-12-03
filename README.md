@@ -52,6 +52,8 @@ For eaches with small Item Master dimensions, the renderer groups stock into car
 
 In the fulfillment campus demo, **Run parcel demo** starts the standard, unreadable-label, oversize, and mezzanine tote cases alongside robot missions. **Follow a shipment** lets you receive an inbound manifest, put stock away upstairs, pick it, pack it, load a trailer, and dispatch it. **Open 2D Studio** exposes the editable floors and equipment connections. Parcel tracks and robot missions simulate material handling locally.
 
+In **Walk**, use **WASD** to move, **arrow keys** or drag to look, **Space** to jump, **Shift** to sprint, and **Esc** to return to the overview. Click the floor to follow a walkable route or a location to inspect it.
+
 To provision the fixture for a desktop account, save eight JPEGs named `product-0.jpg` through `product-7.jpg` in a temporary folder and run `node --import tsx scripts/seed-operations-demo.ts existing-warehouse.db photo-folder`. The script adds one warehouse to a single local account, stores its images in SQLite and leaves any existing demo untouched.
 
 ## Run the web edition locally

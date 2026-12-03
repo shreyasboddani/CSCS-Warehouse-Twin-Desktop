@@ -1182,12 +1182,8 @@ export function designWalkable(
     if (Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz) < clearance)
       return false;
   }
-  for (const m of floor.modules.filter(
-    (m) =>
-      m.id !== ignoreId &&
-      m.kind !== "area" &&
-      !mobileRobots.includes(m.kind as EquipmentKind),
-  )) {
+  for (const m of floor.modules) {
+    if (m.id === ignoreId || m.kind === "area" || mobileRobots.includes(m.kind as EquipmentKind)) continue;
     const angle = (-m.rotation * Math.PI) / 180,
       dx = p.x - m.x,
       dz = p.z - m.z,

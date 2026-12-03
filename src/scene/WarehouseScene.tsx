@@ -160,7 +160,7 @@ export default function WarehouseScene({
       <div
         className="scene-canvas"
         ref={host}
-        aria-label="Interactive warehouse. Click a location to inspect it. In Walk mode use WASD or arrow keys and drag to look. The location directory is a keyboard accessible alternative."
+        aria-label="Interactive warehouse. In Walk mode use WASD to move, the arrow keys or drag to look, and Space to jump. Click a location to inspect it."
       />
       {models === undefined && <div className="loading-scene">Loading 3D assets…</div>}
       {failed && (
@@ -300,10 +300,11 @@ export default function WarehouseScene({
           {mode === "walk" && (
             <div className="walk-pad" aria-label="Walking controls">
               {[
-                ["w", "↑", "Move forward"],
-                ["a", "←", "Move left"],
-                ["s", "↓", "Move backward"],
-                ["d", "→", "Move right"],
+                ["w", "W", "Move forward"],
+                ["a", "A", "Move left"],
+                ["s", "S", "Move backward"],
+                ["d", "D", "Move right"],
+                ["Space", "Jump", "Jump"],
               ].map(([key, label, name]) => (
                 <button
                   key={key}
@@ -315,16 +316,25 @@ export default function WarehouseScene({
                   }}
                   onPointerUp={() => controller.current?.setKey(key, false)}
                   onPointerCancel={() => controller.current?.setKey(key, false)}
+                  onLostPointerCapture={() => controller.current?.setKey(key, false)}
+                  onBlur={() => controller.current?.setKey(key, false)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ")
-                      controller.current?.setKey(key, true);
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      if (!e.repeat) controller.current?.setKey(key, true);
+                    }
                   }}
-                  onKeyUp={() => controller.current?.setKey(key, false)}
+                  onKeyUp={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      controller.current?.setKey(key, false);
+                    }
+                  }}
                 >
                   {label}
                 </button>
               ))}
-              <small>Drag to look · Esc to exit</small>
+              <small>Arrows or drag to look</small>
             </div>
           )}
         </>

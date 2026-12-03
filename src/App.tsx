@@ -2071,7 +2071,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
           <div className="viewport-footer">
             <span>
               {mode === "walk"
-                ? "WASD / arrow keys to move · Drag to look · Click a bin or the floor"
+                ? "WASD move · Arrows or drag to look · Space jump · Shift sprint · Esc exit"
                 : mode === "plan" || mode === "side"
                   ? "Drag to pan · Scroll to zoom · Click a location to inspect"
                   : "Drag to orbit · Scroll to zoom · Click a location to inspect"}

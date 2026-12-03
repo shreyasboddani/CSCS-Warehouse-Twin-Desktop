@@ -17,6 +17,7 @@ import { layoutCapacity, zones } from "../domain/warehouse";
 import { floorElevation } from "../domain/design";
 import { dockPose } from "../domain/facility";
 import { facilityBounds, frameFacility } from "./cameraFraming";
+import { clampWalkPitch, createWalkMotion, walkEyeHeight, walkKey } from "./walkMovement";
 import type { ItemMasterEntry } from "../domain/itemMaster";
 import type { WarehouseConfig, OperationalRecord } from "../domain/warehouse";
 import type { Point2 } from "../domain/navigation";
@@ -232,6 +233,8 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     walkPath: Point2[] = [],
     arrivalLook: Point2 | null = null,
     lastHover = "";
+  const walkMotion = createWalkMotion();
+  const canWalk = (point: Point2) => isWalkable(point, navigationConfig, world.layout);
   let flight: {
     from: T.Vector3;
     to: T.Vector3;
@@ -253,6 +256,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   routeLine.visible = false;
   function routeTo(point: Point2, look?: Point2) {
     wake();
+    walkMotion.stop();
     walkPath = findWalkPath(
       camera.position,
       point,
@@ -269,11 +273,16 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     routeLine.visible = walkPath.length > 0;
   }
   function setKey(key: string, pressed: boolean) {
+    if (mode !== "walk") return;
     wake();
     if (pressed) {
+      if (key === "Space" && !keys.has(key)) walkMotion.jump();
       keys.add(key);
-      walkPath = [];
-      routeLine.visible = false;
+      if (key !== "Shift") {
+        walkPath = [];
+        arrivalLook = null;
+        routeLine.visible = false;
+      }
     } else keys.delete(key);
   }
   function updateShell() {
@@ -338,7 +347,10 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     if (highBay) highBay.visible = false;
     aisleLights.forEach((light) => { light.visible = false; });
     controls.enabled = mode !== "walk" && !compact;
-    keys.clear();
+    if (previous !== mode) {
+      keys.clear();
+      walkMotion.reset();
+    }
     insideAisle = !!id?.startsWith("aisle-view") && mode === "orbit";
     routeLine.visible = false;
     const location = id ? locations.get(id) : undefined;
@@ -396,10 +408,13 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
           navigationConfig,
           world.layout,
         );
-        camera.position.set(entry.x, walkElevation + 1.72, entry.z);
+        keys.clear();
+        walkMotion.reset();
+        camera.position.set(entry.x, walkElevation + walkEyeHeight, entry.z);
         yaw = Math.PI;
         pitch = 0;
         camera.rotation.order = "YXZ";
+        if (previous !== "walk") renderer.domElement.focus({ preventScroll: true });
       }
       let destination = { x: point.x, z: point.z };
       if (c.design && location) {
@@ -600,8 +615,10 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       null,
     moved = false;
   function pointerDown(e: PointerEvent) {
+    if (e.button !== 0) return;
     wake();
     renderer.domElement.focus({ preventScroll: true });
+    if (mode === "walk") renderer.domElement.setPointerCapture(e.pointerId);
     down = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY };
     moved = false;
   }
@@ -615,9 +632,10 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) moved = true;
       if (mode === "walk" && moved) {
         walkPath = [];
+        arrivalLook = null;
         routeLine.visible = false;
         yaw -= dx * 0.0035;
-        pitch = T.MathUtils.clamp(pitch - dy * 0.0035, -1.1, 1.1);
+        pitch = clampWalkPitch(pitch - dy * 0.0035);
       }
       if (mode !== "walk" && moved) flight = null;
     } else if (!compact) {
@@ -647,39 +665,32 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       routeTo({ x: hit.point.x, z: hit.point.z });
   }
   function keydown(e: KeyboardEvent) {
-    if (
-      (e.target as HTMLElement).closest('input,select,textarea,[role="dialog"]')
-    )
-      return;
-    if (
-      mode === "walk" &&
-      [
-        "w",
-        "a",
-        "s",
-        "d",
-        "ArrowUp",
-        "ArrowDown",
-        "ArrowLeft",
-        "ArrowRight",
-        "Shift",
-      ].includes(e.key)
-    ) {
+    if (mode !== "walk" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey ||
+      (e.target instanceof Element && e.target.closest('input,select,textarea,button,a,[contenteditable],[role="dialog"]'))) return;
+    const key = walkKey(e);
+    if (key) {
       e.preventDefault();
-      setKey(e.key, true);
+      if (!e.repeat) setKey(key, true);
     }
-    if (mode === "walk" && e.key === "Escape") options.onExitWalk();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      options.onExitWalk();
+    }
   }
   const keyup = (e: KeyboardEvent) => {
-      if (keys.has(e.key)) setKey(e.key, false);
+      const key = walkKey(e);
+      if (key && keys.has(key)) setKey(key, false);
     },
     blur = () => {
       keys.clear();
+      walkMotion.stop();
       down = null;
     };
   renderer.domElement.addEventListener("pointerdown", pointerDown);
   renderer.domElement.addEventListener("pointermove", pointerMove);
   renderer.domElement.addEventListener("pointerup", pointerUp);
+  renderer.domElement.addEventListener("lostpointercapture", () => { down = null; });
+  renderer.domElement.addEventListener("pointercancel", () => { down = null; });
   renderer.domElement.addEventListener("pointerleave", () => {
     down = null;
     lastHover = "";
@@ -754,12 +765,12 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   observer.observe(host);
   const visibilityObserver = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    if (!visible) keys.clear();
+    if (!visible) blur();
     else schedule();
   });
   visibilityObserver.observe(host);
   const onVisibility = () => {
-    if (document.hidden) keys.clear();
+    if (document.hidden) blur();
     else schedule();
   };
   document.addEventListener("visibilitychange", onVisibility);
@@ -812,37 +823,11 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
             arrivalLook = null;
           }
         }
-      } else if (keys.size) {
-        const forward =
-            Number(keys.has("w") || keys.has("ArrowUp")) -
-            Number(keys.has("s") || keys.has("ArrowDown")),
-          side =
-            Number(keys.has("d") || keys.has("ArrowRight")) -
-            Number(keys.has("a") || keys.has("ArrowLeft"));
-        const speed = dt * (keys.has("Shift") ? 5.5 : 3.2),
-          norm = Math.max(1, Math.hypot(forward, side));
-        const dx =
-            ((-Math.sin(yaw) * forward + Math.cos(yaw) * side) * speed) / norm,
-          dz =
-            ((-Math.cos(yaw) * forward - Math.sin(yaw) * side) * speed) / norm;
-        if (
-          isWalkable(
-            { x: camera.position.x + dx, z: camera.position.z },
-            navigationConfig,
-            world.layout,
-          )
-        )
-          camera.position.x += dx;
-        if (
-          isWalkable(
-            { x: camera.position.x, z: camera.position.z + dz },
-            navigationConfig,
-            world.layout,
-          )
-        )
-          camera.position.z += dz;
       }
-      camera.position.y = walkElevation + 1.72;
+      const next = walkMotion.step(camera.position, yaw, pitch, keys, dt, canWalk);
+      camera.position.set(next.x, walkElevation + walkEyeHeight + next.height, next.z);
+      yaw = next.yaw;
+      pitch = next.pitch;
       camera.rotation.order = "YXZ";
       camera.rotation.set(pitch, yaw, 0);
     } else {
@@ -882,7 +867,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         drawnPosition.copy(camera.position); drawnRotation.copy(camera.quaternion);
       }
     }
-    if (playing || walkPath.length || flight || (mode === "walk" && keys.size)) schedule();
+    if (playing || walkPath.length || flight || (mode === "walk" && (keys.size || walkMotion.active))) schedule();
     if (!frame) last = 0;
   }
   focus(undefined, "orbit");
