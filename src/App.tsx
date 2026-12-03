@@ -323,6 +323,8 @@ function Dashboard() {
     [query, setQuery] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
+    [exportingId, setExportingId] = useState(""),
+    [exportStatus, setExportStatus] = useState(""),
     [loading, setLoading] = useState(true),
     navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -360,6 +362,19 @@ function Dashboard() {
       setBusy(false);
     }
   }
+  async function exportFile(warehouse: Warehouse) {
+    setExportingId(warehouse.id);
+    setError("");
+    setExportStatus("");
+    try {
+      if (await exportWarehouse(warehouse) === "saved")
+        setExportStatus(warehouse.config.name + " exported. Share the saved file to import it on Mac or Windows.");
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setExportingId("");
+    }
+  }
   const items = warehouses.filter((w) =>
     (w.config.name + " " + w.config.site)
       .toLowerCase()
@@ -395,6 +410,7 @@ function Dashboard() {
         </div>
       </header>
       {error && <Notice>{error}</Notice>}
+      {exportStatus && <p className="subtle" role="status">{exportStatus}</p>}
       <div className="metrics">
         <div>
           <span>Mapped warehouses</span>
@@ -464,10 +480,10 @@ function Dashboard() {
       ) : (
         <div className="warehouse-grid">
           {items.map((w) => (
+            <article className="warehouse-card" key={w.id}>
             <Link
               to={"/app/warehouses/" + w.id}
-              className="warehouse-card"
-              key={w.id}
+              className="warehouse-card-link"
             >
               <div className="warehouse-thumb">
                 <SceneView config={w.config} records={w.records} compact />
@@ -495,6 +511,14 @@ function Dashboard() {
                 </div>
               </div>
             </Link>
+            {isDesktop && <div className="warehouse-card-actions">
+              <button className="button secondary small" disabled={!!exportingId}
+                aria-label={"Export " + w.config.name}
+                onClick={() => void exportFile(w)}>
+                {exportingId === w.id ? "Exporting…" : "Export"}
+              </button>
+            </div>}
+            </article>
           ))}
         </div>
       )}

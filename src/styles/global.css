@@ -879,6 +879,8 @@ label small {
   box-shadow: 0 12px 30px #27487912;
   transform: translateY(-3px);
 }
+.warehouse-card-link { display: block; color: inherit; text-decoration: none; }
+.warehouse-card-actions { padding: 0 23px 20px; }
 .warehouse-thumb {
   height: 230px;
   position: relative;
