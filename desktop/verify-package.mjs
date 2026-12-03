@@ -19,6 +19,11 @@ for (const file of [
   assert.deepEqual(extractFile(archive, join("dist", file)), readFileSync(join("dist", file)),
     `Bundled ${file} does not match the build.`);
 }
+const operations = extractFile(archive, join("dist", "models", "warehouse-operations.glb"));
+const operationsScene = JSON.parse(operations.subarray(20, 20 + operations.readUInt32LE(12)).toString("utf8"));
+for (const model of ["OperationsOffice", "RobotChargingStation", "ToteLiftDrive", "WideFlangeColumn", "BaggerHead", "WarehouseTote"]) {
+  assert.ok(operationsScene.nodes.some(node => node.name === model && node.children?.length > 1), `Missing assembly ${model}.`);
+}
 assert.deepEqual(readFileSync(join(resources, "app.asar.unpacked", "dist", "materials", "daylight-sky.hdr")),
   readFileSync(join("dist", "materials", "daylight-sky.hdr")));
 for (const file of ["desktop/main.cjs", "desktop/preload.cjs", "desktop/render.cjs", "desktop/updates.cjs", "dist-desktop/server.mjs"]) {

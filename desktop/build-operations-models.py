@@ -377,6 +377,140 @@ def tree(detailed):
         mod.thickness = .002
 
 
+def operations_office():
+    # Nominal 6 m x 5 m module. Positive Blender Y faces the warehouse aisle.
+    panel = surface("Acoustic gray powder coat", (.30, .36, .39), .72)
+    wall = surface("Warm painted office liner", (.58, .61, .62), .83)
+    carpet = surface("Office graphite carpet tiles", (.09, .13, .14), .95)
+    for ix in range(6):
+        for iy in range(5):
+            box("Low-pile carpet tile", (-2.498 + ix, -1.998 + iy, .025), (.993, .993, .048), carpet, 0)
+    for x in (-2.94, 2.94):
+        box("Side insulated panel", (x, 0, 1.5), (.12, 4.98, 3), panel, .015)
+        for y in (-1.5, -.5, .5, 1.5):
+            box("Panel joint cover", (x, y, 1.49), (.14, .036, 2.90), aluminum, .004)
+    box("Back office wall", (0, -2.44, 1.5), (5.8, .12, 3), panel)
+    box("Concrete skirting", (0, -2.36, .115), (5.75, .064, .13), rubber)
+    # A framed viewing frontage with real mullions and an open personnel door.
+    for level, height in [(.41, .82), (2.58, .84)]:
+        box("Window infill", (-.62, 2.44, level), (4.58, .12, height), panel)
+    for x in (-2.89, -1.39, .12, 1.66, 2.89):
+        box("Aluminum glazing jamb", (x, 2.43, 1.51), (.078, .16, 2.91), aluminum, .006)
+    for z in (.84, 1.54, 2.16):
+        box("Glazing transom and sill", (-.62, 2.44, z), (4.54, .175, .054), aluminum, .004)
+    box("Personnel doorway lintel", (2.25, 2.43, 2.57), (1.14, .15, .80), panel)
+    box("Threshold strip", (2.28, 2.47, .033), (1.05, .12, .032), aluminum, .004)
+    box("Open inward-swing door", (2.75, 1.89, 1.10), (.054, .91, 2.11), wall)
+    tube("Push bar", (2.705, 1.48, 1.04), (2.705, 2.27, 1.04), .024, steel)
+    for x in (-2.77, 2.77):
+        box("Office top rail", (x, 0, 2.96), (.34, 5, .12), panel)
+    box("Front canopy", (0, 2.15, 2.98), (6, .70, .12), panel)
+    box("Back acoustic baffle", (0, -2.17, 2.97), (6, .66, .12), panel)
+    for x in (-1.39, .55):
+        box("Dispatch desk worktop", (x, -1.58, .84), (1.72, .88, .067), khaki)
+        for foot in (-.72, .72):
+            box("Desk leg", (x + foot, -1.58, .435), (.086, .69, .81), plastic)
+        for offset in (-.36, .35):
+            box("Monitor foot", (x + offset, -1.73, .89), (.245, .21, .031), plastic)
+            box("Monitor mount", (x + offset, -1.78, 1.055), (.065, .074, .31), aluminum)
+            box("Monitor housing", (x + offset, -1.76, 1.22), (.59, .057, .35), plastic)
+            box("Operations screen", (x + offset, -1.726, 1.22), (.54, .017, .294), green)
+            for row in range(3):
+                box("Work queue on screen", (x + offset - .055, -1.715, 1.16 + row * .06),
+                    (.32, .006, .012), lamp, 0)
+        box("Keyboard", (x, -1.27, .889), (.41, .125, .025), rubber)
+        tube("Chair height piston", (x, -.62, .13), (x, -.62, .48), .037, steel)
+        for spoke in range(5):
+            angle = math.tau * spoke / 5
+            end = (x + .29 * math.cos(angle), -.62 + .29 * math.sin(angle), .075)
+            tube("Chair castor arm", (x, -.62, .12), end, .027, plastic, sides=8)
+            oval("Chair castor", end, (.048, .036, .045), rubber, 1)
+        box("Rounded upholstered seat", (x, -.62, .52), (.52, .50, .11), fabric, .059)
+        box("Mesh lumbar support", (x, -.36, .80), (.47, .075, .48), fabric, .043)
+    for z in (.24, .72, 1.23, 1.67):
+        box("Utility cabinet door", (-2.51, .45, z), (.66, 1.04, .40), blue, .028)
+        box("Recessed cabinet pull", (-2.166, .45, z + .09), (.026, .29, .028), aluminum)
+    box("Carrier counter", (.35, 1.60, 1.08), (1.68, .63, .071), khaki)
+    for x in (-.39, 1.09):
+        box("Counter frame", (x, 1.6, .55), (.08, .52, 1.02), plastic)
+    box("Label printer housing", (.44, 1.61, 1.23), (.38, .31, .24), plastic, .037)
+    box("Printed shipping label", (.44, 1.784, 1.22), (.16, .065, .026), white)
+
+
+def charging_station():
+    box("Sloped docking contact plinth", (0, 0, .052), (1.14, .59, .104), blue, .023)
+    box("Anchored electrical cabinet", (0, .06, .41), (.78, .41, .75), aluminum, .055)
+    box("Stamped front cover", (0, -.155, .41), (.70, .045, .66), blue, .028)
+    box("Insulated contact carrier", (0, -.202, .22), (.54, .135, .16), plastic, .018)
+    for x in (-.14, .14):
+        box("Recessed charge contact", (x, -.277, .225), (.14, .038, .07), orange, .009)
+    for z in (.35, .39, .43, .47, .51):
+        box("Cooling louver", (.16, -.183, z), (.32, .017, .012), rubber, .003)
+    box("Charge status indicator", (-.20, -.181, .60), (.17, .023, .075), green)
+    tube("Status conduit", (-.28, .14, .79), (-.28, .14, .92), .027, steel)
+    oval("Charging beacon", (-.28, .14, .929), (.048, .048, .059), lamp)
+    for x in (-.46, .46):
+        for y in (-.22, .22):
+            tube("Masonry anchor", (x, y, .079), (x, y, .111), .036, steel, sides=6)
+
+
+def lift_drive():
+    box("C-section mounting rail", (0, 0, .043), (1.26, .50, .086), blue, .011)
+    for x in (-.49, .49):
+        box("Gearbox mounting bracket", (x, 0, .13), (.18, .42, .19), aluminum)
+    tube("Motor body", (-.48, 0, .29), (.38, 0, .29), .186, blue, sides=24)
+    for i in range(7):
+        x = -.42 + i * .096
+        tube("Cast motor cooling fin", (x, 0, .29), (x + .028, 0, .29), .196, aluminum, sides=24)
+    tube("Machined shaft and coupling", (.37, 0, .29), (.68, 0, .29), .062, steel)
+    tube("Guarded chain sprocket", (.55, 0, .29), (.64, 0, .29), .24, orange, sides=24)
+    box("Junction box", (-.22, .03, .47), (.26, .25, .13), plastic, .021)
+    tube("Cable entry gland", (-.22, .15, .47), (-.22, .29, .47), .043, rubber)
+
+
+def industrial_column():
+    for y in (-.18, .18):
+        box("Rolled wide-flange face", (0, y, 1.491), (.39, .071, 2.91), blue, .011)
+    box("Column web", (0, 0, 1.49), (.10, .32, 2.91), blue, .011)
+    box("Plated steel base plate", (0, 0, .038), (.54, .54, .073), aluminum)
+    box("Cap plate and shim", (0, 0, 2.96), (.46, .46, .078), aluminum)
+    for x in (-.218, .218):
+        for y in (-.218, .218):
+            tube("Hex anchor and washer", (x, y, .069), (x, y, .117), .038, steel, sides=6)
+
+
+def bagger_head():
+    for x in (-.46, .46):
+        box("Bagger tubular support", (x, 0, .81), (.09, .12, 1.6), steel, .012)
+        box("Slotted foundation foot", (x, 0, .035), (.25, .28, .065), aluminum, .012)
+    box("Film roll mandrel", (0, -.05, 1.51), (1.0, .16, .18), blue)
+    tube("Poly film roll", (-.26, .055, 1.53), (.26, .055, 1.53), .137, white, sides=24)
+    tube("Core retainer", (.263, .055, 1.53), (.32, .055, 1.53), .064, aluminum, sides=12)
+    box("Feed guide", (0, .11, 1.29), (.52, .085, .32), trailer)
+    for y in (-.08, .13):
+        tube("Powered film feed shaft", (-.31, y, 1.14), (.31, y, 1.14), .044, steel)
+    box("Heated seal jaw guard", (0, .02, 1.105), (.57, .12, .076), orange, .014)
+    box("Operator interface housing", (.43, -.09, 1.30), (.19, .13, .25), plastic, .019)
+    box("Bagger cycle display", (.43, -.163, 1.35), (.13, .02, .085), green, .006)
+    for x, material in [(.397, red), (.462, lime)]:
+        tube("Cycle or stop button", (x, -.171, 1.25), (x, -.197, 1.25), .019, material)
+
+
+def tote_tray():
+    box("Molded tote bottom", (0, 0, .018), (.74, .52, .036), blue, .011)
+    for x in (-.362, .362):
+        box("Integral sidewall", (x, 0, .09), (.026, .51, .15), blue)
+        box("Rounded tote rim", (x, 0, .16), (.044, .555, .038), blue)
+        for y in (-.19, -.095, 0, .095, .19):
+            box("Injection-molded stiffener", (x * 1.023, y, .081), (.038, .021, .129), blue, .006)
+    for y in (-.25, .25):
+        box("Tote end wall", (0, y, .079), (.70, .026, .14), blue)
+        box("Tote end rim", (0, y, .158), (.70, .044, .033), blue)
+    box("Clip-on location label", (0, -.265, .09), (.16, .016, .051), white, .005)
+    for i in range(9):
+        box("Tote barcode stripe", (-.053 + .013 * i, -.275, .09), (.004 + .002 * (i % 2), .003, .029), plastic, 0)
+
+
 models = [
     assembly("DockTruck", truck),
     assembly("WarehouseWorker", worker),
@@ -394,6 +528,12 @@ models = [
     assembly("ReturnsCage", returns_cage),
     assembly("YardTree", lambda: tree(True)),
     assembly("YardTreeSimple", lambda: tree(False)),
+    assembly("OperationsOffice", operations_office),
+    assembly("RobotChargingStation", charging_station),
+    assembly("ToteLiftDrive", lift_drive),
+    assembly("WideFlangeColumn", industrial_column),
+    assembly("BaggerHead", bagger_head),
+    assembly("WarehouseTote", tote_tray),
 ]
 bpy.ops.export_scene.gltf(filepath=str(root / "public/models/warehouse-operations.glb"),
                           export_format="GLB", export_apply=True, export_yup=True)

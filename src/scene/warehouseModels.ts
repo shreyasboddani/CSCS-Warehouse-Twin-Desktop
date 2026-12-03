@@ -5,7 +5,8 @@ const modelNames = ["ElectricForklift", "RackUpright", "RackBeam", "RackDeck", "
 type ModelName = typeof modelNames[number];
 const operationsNames = ["DockTruck", "WarehouseWorker", "PackingBench", "QualityBench", "ScanBench",
   "RollerConveyor", "ParcelBelt", "SortConveyor", "MobileRobot", "PalletTug", "HumanoidHandler",
-  "RobotArmBase", "RobotArmLinkage", "ReturnsCage", "YardTree", "YardTreeSimple"] as const;
+  "RobotArmBase", "RobotArmLinkage", "ReturnsCage", "YardTree", "YardTreeSimple",
+  "OperationsOffice", "RobotChargingStation", "ToteLiftDrive", "WideFlangeColumn", "BaggerHead", "WarehouseTote"] as const;
 type OperationsName = typeof operationsNames[number];
 export type SurfaceMaps = { map: T.Texture; normalMap: T.Texture; roughnessMap: T.Texture };
 export type YardFinishes = { asphalt: SurfaceMaps | null; concrete: SurfaceMaps | null; grass: SurfaceMaps | null };

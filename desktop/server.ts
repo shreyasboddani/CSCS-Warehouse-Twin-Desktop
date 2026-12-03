@@ -8,7 +8,7 @@ async function main() {
   if (!databasePath || !staticRoot || key.length !== 64 || !process.parentPort)
     throw new Error("Start the local server through Warehouse Twin.");
   const parent = process.parentPort;
-  const workspace = createApplication(databasePath, undefined, staticRoot);
+  const workspace = createApplication(databasePath, undefined, staticRoot, { localProfiles: true });
   await workspace.ready;
 
   let host = "";

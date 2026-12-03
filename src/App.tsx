@@ -11,7 +11,8 @@ import { ShipmentDemo } from "./app/ShipmentDemo";
 import { demoShipment } from "./domain/demoShipment";
 import { hasParcelDemo } from "./domain/automation";
 import type { DesignDraft, DraftInput } from "./domain/drafts";
-import { DesktopHome } from "./app/DesktopHome";
+import { LocalProfiles } from "./app/LocalProfiles";
+import { exportWarehouse, importWarehouse } from "./app/warehouseTransfer";
 import { Landing } from "./app/Landing";
 import { Brand, Icon } from "./app/ui";
 import {
@@ -113,6 +114,8 @@ function Protected() {
         </button>
       </div>
     );
+  if (!user && isDesktop) return <div className="page"><Notice>Could not open the local profile.</Notice>
+    <button className="button" onClick={() => void initialize()}>Retry connection</button></div>;
   return user ? (
     <Shell />
   ) : (
@@ -125,6 +128,7 @@ function Protected() {
   );
 }
 function Shell() {
+  const [profilesOpen, setProfilesOpen] = useState(false);
   const [logoutError, setLogoutError] = useState(""),
     [loggingOut, setLoggingOut] = useState(false);
   const { user, logout } = useSession(),
@@ -137,7 +141,7 @@ function Shell() {
           <span className="workspace-icon">{user?.workspace.charAt(0)}</span>
           <div>
             <strong>{user?.workspace}</strong>
-            <small>Workspace</small>
+            <small>{isDesktop ? "Local profile" : "Workspace"}</small>
           </div>
         </div>
         <nav aria-label="Workspace">
@@ -159,6 +163,10 @@ function Shell() {
             className="profile"
             disabled={loggingOut}
             onClick={async () => {
+              if (isDesktop) {
+                setProfilesOpen(true);
+                return;
+              }
               setLoggingOut(true);
               setLogoutError("");
               try {
@@ -174,7 +182,7 @@ function Shell() {
             <span className="avatar">{user?.name.charAt(0)}</span>
             <span>
               <strong>{user?.name}</strong>
-              <small>Sign out ↗</small>
+              <small>{isDesktop ? "Manage profiles" : "Sign out ↗"}</small>
             </span>
           </button>
           {logoutError && (
@@ -187,6 +195,7 @@ function Shell() {
       <main className="workspace-main">
         <Outlet />
       </main>
+      {profilesOpen && <LocalProfiles onClose={() => setProfilesOpen(false)} />}
     </div>
   );
 }
@@ -316,6 +325,7 @@ function Dashboard() {
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
     navigate = useNavigate();
+  const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     refresh()
       .catch((e) => setError(errorText(e)))
@@ -333,6 +343,19 @@ function Dashboard() {
       navigate("/app/warehouses/" + warehouse.id);
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function importFile(file: File) {
+    setBusy(true);
+    setError("");
+    try {
+      const warehouse = await importWarehouse(file);
+      await refresh();
+      navigate("/app/warehouses/" + warehouse.id);
+    } catch (failure) {
+      setError(errorText(failure));
     } finally {
       setBusy(false);
     }
@@ -356,10 +379,20 @@ function Dashboard() {
           <h1>Warehouses</h1>
           <p>Open a warehouse to edit its layout, inspect stock, or import CSCS data.</p>
         </div>
-        <Link className="button" to="/app/new">
-          <Icon name="plus" />
-          Map new warehouse
-        </Link>
+        <div className="actions">
+          {isDesktop && <>
+            <input ref={fileInput} type="file" hidden accept=".cscswarehouse" aria-label="Warehouse file"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void importFile(file);
+              }} />
+            <button className="button secondary" disabled={busy} onClick={() => fileInput.current?.click()}>
+              Import warehouse file
+            </button>
+          </>}
+          <Link className="button" to="/app/new"><Icon name="plus" /> Map new warehouse</Link>
+        </div>
       </header>
       {error && <Notice>{error}</Notice>}
       <div className="metrics">
@@ -1608,6 +1641,8 @@ function Twin({ preview = false }: { preview?: boolean }) {
   const modelExporter = useRef<(() => Promise<Blob>) | null>(null);
   const [expanded, setExpanded] = useState(false),
     [exporting, setExporting] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [sharingStatus, setSharingStatus] = useState("");
   useEffect(() => {
     if (!expanded) return;
     const close = (event: KeyboardEvent) => {
@@ -1837,6 +1872,18 @@ function Twin({ preview = false }: { preview?: boolean }) {
               >
                 Import inventory / Item Master
               </button>
+              {isDesktop && <button className="button secondary small" disabled={sharing} onClick={async () => {
+                setSharing(true);
+                setSharingStatus("");
+                setError("");
+                try {
+                  if (await exportWarehouse(warehouse) === "saved") setSharingStatus("Warehouse file saved.");
+                } catch (failure) {
+                  setError(errorText(failure));
+                } finally {
+                  setSharing(false);
+                }
+              }}>{sharing ? "Exporting…" : "Export warehouse file"}</button>}
             </>
           )}
           {!preview && (
@@ -1859,6 +1906,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
           </button>
         </div>
       </header>
+      {sharingStatus && <p className="subtle" role="status">{sharingStatus}</p>}
       {shipmentOpen && isTrainingCampus && (
         <ShipmentDemo warehouse={warehouse} onSaved={setWarehouse} onLocate={(locationId) => {
           if (!locationById.has(locationId)) return;
@@ -2696,8 +2744,8 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={isDesktop ? <DesktopHome /> : <Landing />} />
-        <Route path="/auth" element={<Auth />} />
+        <Route path="/" element={isDesktop ? <Navigate to="/app" replace /> : <Landing />} />
+        <Route path="/auth" element={isDesktop ? <Navigate to="/app" replace /> : <Auth />} />
         <Route path="/preview" element={<Twin preview />} />
         <Route path="/app" element={<Protected />}>
           <Route index element={<Dashboard />} />

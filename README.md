@@ -6,7 +6,9 @@ Warehouse layout and operations workspace with an interactive Three.js facility 
 
 - **Mac (Apple silicon)** — Open the DMG and drag Warehouse Twin into Applications. Preview builds are ad-hoc signed and have not been notarized.
 - **Windows (x64)** — Run the installer. It includes the runtime and requires no hosting account or Node.js installation. Preview installers are unsigned.
-- Create a local workspace or open the labeled example. Desktop accounts and records are separate from any hosted account. Use **Workspace → Show Local Data Folder** to locate your local SQLite database.
+- The app opens your most recently used local profile. New installations start with **Account 1**. Select **Manage profiles** in the sidebar to add, switch, or rename local profiles. Existing desktop profiles keep their saved warehouses.
+- Open a warehouse and select **Export warehouse file** to save a portable `.cscswarehouse` file. On another computer or profile, use **Import warehouse file** from **Warehouses**. Imports create a new copy with the layout, location mappings, inventory, Item Master, activity history, and uploaded product photos. Automation starts a new session from the saved equipment configuration.
+- Use **Workspace → Show Local Data Folder** to locate the local SQLite database.
 - For development, use Node.js 24 and run `npm ci` followed by `npm run desktop`. Build preview packages with `npm run package:mac` or `npm run package:win`.
 - In the viewport, choose **Ray-trace this view** to save the current camera as a PNG using Blender Cycles. Install Blender 4.5 or later on that computer. Select **Aisle view** for the overhead lights, soft shelf shadows and practical aisle lighting. To render a previously exported model, use **Workspace → Render a GLB in Blender**.
 
@@ -48,7 +50,7 @@ For eaches with small Item Master dimensions, the renderer groups stock into car
 
 ## Fulfillment campus simulation
 
-In a commissioned demo warehouse, **Run parcel demo** frames the equipment line and starts three parcel cases plus the robot missions. The **Automation lab** shows station buffers and parcel tracking. Standard stock travels through induction, singulation, gapping, alignment, scanning, accumulation, sorting, bagging, the carousel buffer, and palletizing. Unreadable labels go to exception handling, and oversized parcels use a bypass. Relabeling sends a held parcel back to induction. Parcel tracks and robot missions are local simulations. Vendor controllers and live SCOTI connections require separate integration and commissioning.
+In the fulfillment campus demo, **Run parcel demo** starts the standard, unreadable-label, oversize, and mezzanine tote cases alongside robot missions. **Follow a shipment** lets you receive an inbound manifest, put stock away upstairs, pick it, pack it, load a trailer, and dispatch it. **Open 2D Studio** exposes the editable floors and equipment connections. Parcel tracks and robot missions simulate material handling locally.
 
 To provision the fixture for a desktop account, save eight JPEGs named `product-0.jpg` through `product-7.jpg` in a temporary folder and run `node --import tsx scripts/seed-operations-demo.ts existing-warehouse.db photo-folder`. The script adds one warehouse to a single local account, stores its images in SQLite and leaves any existing demo untouched.
 

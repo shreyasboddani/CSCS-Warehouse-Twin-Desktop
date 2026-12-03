@@ -14,6 +14,7 @@ declare global {
   interface Window {
     warehouseDesktop?: {
       renderView: (model: ArrayBuffer) => Promise<"saved" | "canceled">;
+      saveWarehouse: (filename: string, bytes: ArrayBuffer) => Promise<"saved" | "canceled">;
     };
   }
 }

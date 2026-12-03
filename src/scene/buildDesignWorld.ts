@@ -112,6 +112,8 @@ export function buildDesignWorld({
   const operations = modeled?.operations;
   const simulationSteel = material("#577388", .42, .4);
   const simulationBlue = material("#294e69", .36, .25);
+  const stairTreads = material("#9daab6", .65, .26);
+  const officePanels = material("#b0bdc8", .78);
   const markingPaint = {
     pedestrian: material("#0b716f", .86),
     vehicle: material("#c59434", .85),
@@ -197,6 +199,53 @@ export function buildDesignWorld({
     parent.add(mesh);
     return mesh;
   };
+  function drawStair(parent: T.Group, stair: DesignModule) {
+    const isLanding = stair.height <= 1.5;
+    const flightCount = stair.height > 3.4 ? 2 : 1;
+    const treadWidth = (stair.width - .13) / flightCount;
+    const flightHeight = stair.height / flightCount;
+    const steps = Math.ceil(flightHeight / .185);
+    const edge = stair.depth / 2 - .08;
+    const back = flightCount === 2 ? edge - Math.min(1.2, stair.depth * .22) : edge;
+    const stepRun = (back + edge) / steps;
+    for (let flight = 0; flight < flightCount; flight++) {
+      const x = (flight - (flightCount - 1) / 2) * (treadWidth + .08);
+      const start = flight === 0 ? -edge : back;
+      const end = flight === 0 ? back : -edge;
+      const base = flight * flightHeight;
+      const direction = Math.sign(end - start);
+      for (let i = 0; i < steps; i++) {
+        const z = start + (i + .5) * stepRun * direction, y = base + (i + 1) * flightHeight / steps;
+        box(parent, x, y - .036, z, treadWidth, .072, stepRun + .016, stairTreads);
+        box(parent, x, y + .005, z - direction * stepRun * .42, treadWidth, .014, .046, yellow);
+        for (const offset of [-.24, .24])
+          box(parent, x, y + .004, z + stepRun * offset, treadWidth * .92, .01, .013, steel);
+      }
+      for (const railX of [x - treadWidth / 2, x + treadWidth / 2]) {
+        const a = new T.Vector3(railX, base, start), b = new T.Vector3(railX, base + flightHeight, end);
+        rod(parent, a, b, .064, simulationBlue);
+        const railTop = isLanding ? .89 : 1.05;
+        for (const rise of [.54, railTop]) {
+          const offset = new T.Vector3(0, rise, 0);
+          rod(parent, a.clone().add(offset), b.clone().add(offset), .034, yellow);
+        }
+        for (const offset of [0, .28, .56, .82, 1]) {
+          const foot = a.clone().lerp(b, offset);
+          rod(parent, foot, foot.clone().add(new T.Vector3(0, railTop, 0)), .029, simulationBlue);
+        }
+      }
+    }
+    if (flightCount === 2) {
+      box(parent, 0, flightHeight - .077, (back + edge) / 2, stair.width, .154, edge - back, stairTreads);
+      for (const x of [-stair.width / 2, stair.width / 2]) {
+        box(parent, x, flightHeight / 2, edge, .10, flightHeight, .10, simulationBlue);
+        rod(parent, new T.Vector3(x, flightHeight + 1.05, back),
+          new T.Vector3(x, flightHeight + 1.05, edge), .033, yellow);
+      }
+      for (const y of [flightHeight + .54, flightHeight + 1.05])
+        rod(parent, new T.Vector3(-stair.width / 2, y, edge), new T.Vector3(stair.width / 2, y, edge), .033, yellow);
+    }
+  }
   const floors: T.Group[] = [],
     roofs: T.Group[] = [],
     walls: T.Group[] = [],
@@ -486,16 +535,32 @@ export function buildDesignWorld({
           box(g, 0, m.height + .017, 0, .40, .028, .80, yellow);
         }
         if (m.parcelStage === "bag") {
-          for (const x of edges) box(g, x, .75, 0, .08, 1.38, .08, simulationSteel);
-          box(g, 0, 1.51, 0, m.width * .75, .19, .57, simulationBlue);
-          box(g, 0, 1.06, 0, .54, .47, .72, yellow);
+          if (!placeOperation(operations, "BaggerHead", g)) {
+            for (const x of [-.49, .49]) box(g, x, .81, 0, .08, 1.59, .09, simulationSteel);
+            box(g, 0, 1.51, 0, .99, .17, .40, simulationBlue);
+            rod(g, new T.Vector3(-.25, 1.49, .27), new T.Vector3(.25, 1.49, .27), .113, white);
+            box(g, 0, 1.06, 0, .5, .08, .2, yellow);
+          }
+          transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
+            .84, parcelDeck(m), true);
         }
         if (m.parcelStage === "carousel") {
-          box(g, 0, .45, 0, m.width * .85, .89, m.depth * .88, simulationBlue);
-          for (const x of [-m.width * .42, m.width * .42])
-            box(g, x, m.height / 2, 0, .12, m.height, m.depth * .9, simulationSteel);
-          for (let z = -m.depth / 2 + .32; z < m.depth / 2 - .2; z += .49)
-            box(g, 0, 1.27, z, m.width * .75, .095, .40, simulationSteel);
+          const sides = [-m.width * .45, m.width * .45];
+          for (const x of sides) {
+            for (const z of [-m.depth * .44, 0, m.depth * .44])
+              box(g, x, m.height / 2, z, .098, m.height, .12, simulationSteel);
+            for (const y of [.48, 1.43, 2.18, m.height - .09])
+              box(g, x, y, 0, .10, .12, m.depth * .90, simulationBlue);
+            for (const z of [-m.depth * .31, .03, m.depth * .31])
+              for (const y of [1.5, 2.25]) {
+                box(g, x * .65, y - .035, z, .59, .07, .80, simulationSteel);
+                placeOperation(operations, "WarehouseTote", g, x * .60, y, z, Math.PI / 2);
+              }
+          }
+          for (const z of [-m.depth * .43, m.depth * .43])
+            box(g, 0, m.height - .095, z, m.width * .92, .14, .095, simulationSteel);
+          transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
+            .89, parcelDeck(m), true);
         }
         label(g, m.label, 0, .025, m.depth / 2 + .15, Math.min(m.width * 1.25, 2.6));
       }
@@ -718,8 +783,9 @@ export function buildDesignWorld({
           if (designPreview && !hasTransfers && m.task !== "idle")
             box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
         }
-      } else if (m.kind === "lift" && m.parcelStage === "lift") {
-        const deckHeight = parcelDeck(m);
+      } else if (m.kind === "lift") {
+        const inParcelLine = m.parcelStage === "lift";
+        const deckHeight = inParcelLine ? parcelDeck(m) : .17;
         for (const x of [-m.width / 2 + .09, m.width / 2 - .09]) {
           for (const z of [-m.depth * .42, m.depth * .42]) {
             box(g, x, m.height / 2, z, .14, m.height, .15, simulationBlue);
@@ -738,50 +804,88 @@ export function buildDesignWorld({
           box(g, -m.width * .40, deckHeight + .57, z, .16, .26, .12, dark);
           box(g, -m.width * .40, deckHeight + .62, z, .055, .059, .13, photoEye);
         }
-        transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
-          .88, deckHeight, true);
-      } else if (m.kind === "office") {
-        for (const x of [-m.width / 2, m.width / 2])
-          box(g, x, m.height / 2, 0, 0.12, m.height, m.depth, white);
-        for (const z of [-m.depth / 2, m.depth / 2])
-          box(g, 0, m.height / 2, z, m.width, m.height, 0.12, white);
-        box(g, 0, m.height + 0.05, 0, m.width, 0.1, m.depth, white);
-        box(g, 0, 0.75, 0, 2, 0.12, 1, steel);
-        box(g, 0, 0.3, 0.8, 0.6, 0.6, 0.6, dark);
-        label(g, m.label, 0, m.height + 0.12, 0, Math.min(4, m.width));
-      } else if (m.kind === "stairs") {
-        const steps = Math.ceil(m.height / 0.2);
-        for (let i = 0; i < steps; i++)
-          box(
-            g,
-            0,
-            (m.height * (i + 0.5)) / steps,
-            -m.depth / 2 + ((i + 0.5) * m.depth) / steps,
-            m.width,
-            (m.height * (i + 1)) / steps,
-            m.depth / steps,
-            steel,
-          );
-        for (const x of [-m.width / 2, m.width / 2]) {
-          const rail = box(
-            g,
-            x,
-            m.height / 2 + 1,
-            0,
-            0.06,
-            0.06,
-            Math.hypot(m.height, m.depth),
-            dark,
-          );
-          rail.rotation.x = -Math.atan2(m.height, m.depth);
+        placeOperation(operations, "ToteLiftDrive", g, 0, m.height - .72, 0, 0, [.89, .92, .89]);
+        for (const x of [-.69, .69]) {
+          box(g, x, m.height / 2, 0, .033, m.height - .26, .072, steel);
+          box(g, x * 1.1, deckHeight + .055, -m.depth * .43, .10, .13, .13, yellow);
         }
+        if (inParcelLine)
+          transferDeck(m.label, [localPoint(m, 0, -m.depth / 2), localPoint(m, 0, m.depth / 2)],
+            .88, deckHeight, true);
+        else {
+          box(g, 0, deckHeight - .06, 0, m.width * .83, .12, m.depth * .83, stairTreads);
+          for (let x = -m.width * .36; x < m.width * .4; x += .19)
+            box(g, x, deckHeight, 0, .027, .018, m.depth * .79, steel);
+        }
+      } else if (m.kind === "office") {
+        if (!placeOperation(operations, "OperationsOffice", g, 0, 0, 0, 0,
+          [m.width / 6, m.height / 3, m.depth / 5])) {
+          for (const x of [-m.width / 2 + .06, m.width / 2 - .06])
+            box(g, x, m.height / 2, 0, .12, m.height, m.depth, officePanels);
+          box(g, 0, m.height / 2, m.depth / 2 - .06, m.width, m.height, .12, officePanels);
+          for (const y of [.42, m.height - .38])
+            box(g, -m.width * .09, y, -m.depth / 2 + .07, m.width * .82, .74, .13, officePanels);
+          for (const x of [-.46, -.22, .03, .29, .46])
+            box(g, x * m.width, m.height / 2, -m.depth / 2 + .07, .065, m.height, .087, steel);
+          for (const x of [-m.width * .22, m.width * .18]) {
+            box(g, x, .82, m.depth * .23, 1.45, .08, .75, pallet);
+            box(g, x, 1.04, m.depth * .28, .53, .32, .08, glass);
+            for (const offset of [-.62, .62])
+              box(g, x + offset, .40, m.depth * .23, .067, .81, .62, dark);
+          }
+        }
+        label(g, m.label, 0, .027, -m.depth / 2 - .36, Math.min(4.6, m.width));
+      } else if (m.kind === "stairs") {
+        drawStair(g, m);
+      } else if (m.kind === "charger") {
+        if (!placeOperation(operations, "RobotChargingStation", g, 0, 0, 0, 0,
+          [m.width / 1.14, m.height / .98, m.depth / .6])) {
+          box(g, 0, .05, 0, m.width, .1, m.depth, simulationBlue);
+          box(g, 0, m.height * .54, 0, m.width * .61, m.height * .82, m.depth * .63, steel);
+          box(g, 0, .17, -m.depth * .39, m.width * .46, .13, .13, dark);
+          for (const x of [-.12, .12]) box(g, x, .17, -m.depth * .48, .093, .053, .04, yellow);
+          box(g, 0, m.height * .77, -m.depth * .32, .18, .071, .04, photoEye);
+        }
+      } else if (m.kind === "column") {
+        if (!placeOperation(operations, "WideFlangeColumn", g, 0, 0, 0, 0,
+          [m.width / .54, m.height / 3, m.depth / .54])) {
+          box(g, 0, .055, 0, m.width, .11, m.depth, steel);
+          box(g, 0, m.height / 2, 0, m.width * .23, m.height, m.depth * .81, simulationBlue);
+          for (const z of [-m.depth * .35, m.depth * .35])
+            box(g, 0, m.height / 2, z, m.width * .80, m.height, .058, simulationBlue);
+        }
+        for (const x of [-m.width / 2 - .08, m.width / 2 + .08])
+          box(g, x, .43, 0, .066, .86, .064, yellow);
+      } else if (m.kind === "exit") {
+        for (const x of [-m.width * .47, m.width * .47])
+          box(g, x, m.height / 2, 0, .09, m.height, .18, simulationSteel);
+        box(g, 0, m.height - .05, 0, m.width, .10, .18, simulationSteel);
+        box(g, 0, m.height / 2 - .035, 0, m.width * .85, m.height - .14, .091, simulationBlue);
+        box(g, 0, m.height * .70, -.052, m.width * .51, .46, .02, glass);
+        rod(g, new T.Vector3(-m.width * .34, m.height * .46, -.105),
+          new T.Vector3(m.width * .34, m.height * .46, -.105), .025, steel);
+        box(g, 0, m.height + .09, -.02, m.width * .52, .16, .08, photoEye);
       } else if (m.kind === "asrs" && m.parcelStage === "carousel") {
         // The visible tray-and-rail body is built in the stage detail above.
       } else if (m.kind === "asrs") {
-        box(g, 0, m.height / 2, 0, m.width, m.height, m.depth, blue);
-        for (let y = 0.5; y < m.height; y += 1)
-          for (let z = -m.depth / 2 + 0.5; z < m.depth / 2; z += 1)
-            box(g, m.width / 2 + 0.015, y, z, 0.03, 0.65, 0.75, cardboard);
+        const bays = Math.max(1, Math.min(40, Math.round(m.depth / 1.4)));
+        const decks = Math.max(1, Math.min(14, Math.round(m.height / .78)));
+        const baySpan = m.depth / bays, deckRise = m.height / decks;
+        for (const x of [-m.width * .43, m.width * .43]) {
+          for (let bay = 0; bay <= bays; bay++)
+            box(g, x, m.height * .5, (bay - bays / 2) * baySpan, .08, m.height, .085, simulationBlue);
+          for (let deck = 0; deck < decks; deck++) {
+            const y = (deck + .38) * deckRise;
+            box(g, x * .70, y, 0, m.width * .33, .076, m.depth * .98, simulationSteel);
+            for (let bay = 0; bay < bays; bay++) {
+              if ((bay + deck) % 5 === 2) continue;
+              const z = (bay + .5 - bays / 2) * baySpan;
+              if (!placeOperation(operations, "WarehouseTote", g, x * .65, y + .05, z, 0,
+                [Math.min(1, m.width * .33 / .74), 1, Math.min(1.45, baySpan * 1.24)]))
+                box(g, x * .65, y + .12, z, m.width * .27, .16, Math.min(.72, baySpan * .8), simulationBlue);
+            }
+          }
+        }
         label(g, "AS/RS", 0, m.height + 0.03, 0, 4);
       } else if (m.kind === "robot-arm") {
         const pedestal = new T.Group();
@@ -844,6 +948,8 @@ export function buildDesignWorld({
           materials.add(mat);
           group.add(new T.Line(geo, mat));
         }
+      } else if (m.parcelStage === "bag") {
+        placeOperation(operations, "WarehouseTote", g, m.width * .36, 0, .3);
       } else if (["packing", "quality", "machine"].includes(m.kind)) {
         const bench = m.kind === "packing" ? "PackingBench" : m.kind === "quality" ? "QualityBench" : "ScanBench";
         const packingLane = m.parcelStage === "pack";
@@ -997,7 +1103,7 @@ export function buildDesignWorld({
   liftPlatform.visible = false;
   const liftTarget = new T.Vector3();
   let liftFloor: string | undefined, liftOrigin: string | undefined;
-  const parcelMeshes = new Map<string, { mesh: T.Mesh; target: T.Vector3; heading: number; floorId: string; departureFloor?: string }>();
+  const parcelMeshes = new Map<string, { mesh: T.Group; target: T.Vector3; heading: number; floorId: string; departureFloor?: string }>();
   const robotTargets = new Map<string, { position: T.Vector3; heading: number }>();
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const parcelPaints = [material("#b68a58"), material("#f0e8d7"), material("#c07f3e")];
@@ -1066,11 +1172,20 @@ export function buildDesignWorld({
       const target = new T.Vector3(p.x, railFloor + height + .105, p.z);
       let part = parcelMeshes.get(tote.id);
       if (!part) {
-        const mesh = new T.Mesh(cube, parcelPaints[2 - (tote.parcel?.barcode.length ?? 0) % 3]);
+        const input = specs.get(tote.visited[0]);
+        const isOrderTote = design.floors.some(floor => floor.id === input?.floorId && floor.mezzanine);
+        const mesh = new T.Group();
         mesh.name = tote.label;
         mesh.position.copy(target);
-        mesh.scale.set(.25, .21, size);
-        mesh.receiveShadow = true;
+        if (!isOrderTote || !placeOperation(operations, "WarehouseTote", mesh, 0, -.105, 0, 0,
+          [.50, 1.18, size / .52])) {
+          const parcel = box(mesh, 0, 0, 0, .25, .21, size,
+            isOrderTote ? simulationBlue : parcelPaints[2 - (tote.parcel?.barcode.length ?? 0) % 3]);
+          parcel.castShadow = false;
+          box(mesh, 0, .107, 0, .054, .003, size, cardboard).castShadow = false;
+          box(mesh, 0, -.010, size / 2 + .002, .105, .055, .004, white).castShadow = false;
+        }
+        mesh.traverse(object => { object.castShadow = false; });
         simulationLayer.add(mesh);
         mesh.rotation.y = heading;
         part = { mesh, target, heading, floorId: spec.floorId };

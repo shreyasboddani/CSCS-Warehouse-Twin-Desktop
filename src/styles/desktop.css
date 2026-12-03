@@ -507,3 +507,17 @@
   font-size: 12px;
 }
 .desktop-client .simulation-hud a { color: #225cbe; font-weight: 650; }
+
+.profile-list { display: grid; gap: 8px; padding: 0; margin: 16px 0; list-style: none; }
+.profile-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid #d8e3f2;
+  border-radius: 12px;
+  background: #f5f8fe;
+}
+.profile-list li > span { font-size: 12px; font-weight: 650; color: #2c5ca4; }
+.profile-list strong { overflow-wrap: anywhere; }

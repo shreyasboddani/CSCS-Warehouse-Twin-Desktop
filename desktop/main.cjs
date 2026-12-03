@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } = require("electron");
 const { randomBytes } = require("node:crypto");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
+const { mkdtemp, writeFile, rename, unlink, rmdir } = require("node:fs/promises");
 const { renderWarehouse } = require("./render.cjs");
 const { createUpdates } = require("./updates.cjs");
 
@@ -85,13 +86,39 @@ else {
     window.focus();
   });
   app.whenReady().then(async () => {
-    ipcMain.handle("warehouse:render-view", (event, model) => {
+    function requireWorkspace(event) {
       const sender = event.senderFrame;
       if (!window || event.sender !== window.webContents || sender?.parent ||
           !sender?.url.startsWith(origin + "/")) {
-        throw new Error("Render requests must come from the warehouse window.");
+        throw new Error("This request must come from the warehouse window.");
       }
+    }
+    ipcMain.handle("warehouse:render-view", (event, model) => {
+      requireWorkspace(event);
       return renderWarehouse(window, model);
+    });
+    ipcMain.handle("warehouse:save-portable", async (event, filename, bytes) => {
+      requireWorkspace(event);
+      if (typeof filename !== "string" || !/^[a-z0-9_-]{1,75}\.cscswarehouse$/i.test(filename) ||
+          !(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 32 * 1024 * 1024)
+        throw new Error("Choose a warehouse file up to 32 MB.");
+      const result = await dialog.showSaveDialog(window, {
+        title: "Export Warehouse",
+        defaultPath: join(app.getPath("documents"), filename),
+        filters: [{ name: "CSCS Warehouse", extensions: ["cscswarehouse"] }],
+      });
+      if (result.canceled || !result.filePath) return "canceled";
+      const target = /\.cscswarehouse$/i.test(result.filePath) ? result.filePath : result.filePath + ".cscswarehouse";
+      const folder = await mkdtemp(join(dirname(target), ".warehouse-export-"));
+      const staging = join(folder, "warehouse");
+      try {
+        await writeFile(staging, Buffer.from(bytes), { mode: 0o600, flag: "wx" });
+        await rename(staging, target);
+      } finally {
+        await unlink(staging).catch(() => undefined);
+        await rmdir(folder).catch(() => undefined);
+      }
+      return "saved";
     });
     const updates = createUpdates(() => window);
     Menu.setApplicationMenu(Menu.buildFromTemplate([

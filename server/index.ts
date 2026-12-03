@@ -34,6 +34,8 @@ import { importCsv, importItemMaster } from "../src/domain/csv.js";
 import { cartonProfileSchema, itemKey, itemMasterEntrySchema, unitDimensionsSchema } from "../src/domain/itemMaster.js";
 import { applyOperation, operationSchema } from "../src/domain/operations.js";
 import { runtimeConfig } from "./runtime.js";
+import { localProfiles } from "./localProfiles.js";
+import { localPhotoPath, portableFormat, portableLimit, portableSchema } from "../src/domain/portableWarehouse.js";
 
 const scrypt = promisify(scryptCallback);
 const credentials = z.object({
@@ -64,14 +66,14 @@ class HttpError extends Error {
     this.status = status;
   }
 }
-async function readBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage, limitBytes = 1048576): Promise<unknown> {
   if (!req.headers["content-type"]?.includes("application/json"))
     throw new HttpError(415, "Use JSON for this request.");
   const parsedBody = (req as IncomingMessage & { body?: unknown }).body;
   if (parsedBody !== undefined) {
     const serialized =
       typeof parsedBody === "string" ? parsedBody : JSON.stringify(parsedBody);
-    if (Buffer.byteLength(serialized) > 1048576)
+    if (Buffer.byteLength(serialized) > limitBytes)
       throw new HttpError(413, "Request is too large.");
     try {
       return typeof parsedBody === "string"
@@ -85,7 +87,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req) {
     size += Buffer.byteLength(chunk);
-    if (size > 1048576) throw new HttpError(413, "Request is too large.");
+    if (size > limitBytes) throw new HttpError(413, "Request is too large.");
     chunks.push(Buffer.from(chunk));
   }
   try {
@@ -100,10 +102,13 @@ export function createApplication(
   databasePath = process.env.DB_PATH || "./var/warehouse.db",
   connectionString = process.env.DATABASE_URL,
   staticRoot = resolve("dist"),
+  options: { localProfiles?: boolean } = {},
 ) {
   if (process.env.VERCEL && !process.env.DATABASE_URL)
     throw new Error("Vercel requires a managed DATABASE_URL.");
   const db = openDatabase(databasePath, connectionString);
+  if (options.localProfiles && db.remote) throw new Error("Local profiles require the desktop database.");
+  const profiles = options.localProfiles ? localProfiles(db) : undefined;
   const ready = db.exec(`
     ${db.remote ? "BEGIN; SELECT pg_advisory_xact_lock(748201);" : "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;"}
     CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -120,6 +125,7 @@ export function createApplication(
     CREATE TABLE IF NOT EXISTS auth_attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset BIGINT NOT NULL);
     CREATE INDEX IF NOT EXISTS auth_attempt_expiry ON auth_attempts(reset);
     CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+    ${profiles ? "CREATE TABLE IF NOT EXISTS desktop_profile (slot INTEGER PRIMARY KEY CHECK (slot = 1), user_id TEXT NOT NULL REFERENCES users(id));" : ""}
     ${db.remote ? "COMMIT;" : ""}
   `);
   void ready.catch(() => undefined);
@@ -149,7 +155,7 @@ export function createApplication(
         "Too many attempts. Try again in a few minutes.",
       );
   }
-  async function userFor(req: IncomingMessage): Promise<User | undefined> {
+  async function sessionUser(req: IncomingMessage): Promise<User | undefined> {
     const cookie = req.headers.cookie
       ?.split(";")
       .map((s) => s.trim())
@@ -162,8 +168,12 @@ export function createApplication(
       )
       .get(hash(cookie), Date.now())) as User | undefined;
   }
+  async function userFor(req: IncomingMessage): Promise<User | undefined> {
+    if (!profiles) return sessionUser(req);
+    return await profiles.current(async () => (await sessionUser(req))?.id) as User;
+  }
   function publicUser(u: User) {
-    return { id: u.id, name: u.name, email: u.email, workspace: u.workspace };
+    return { id: u.id, name: u.name, email: profiles ? "" : u.email, workspace: u.workspace };
   }
   async function establishSession(res: ServerResponse, userId: string) {
     const token = randomBytes(32).toString("hex");
@@ -276,6 +286,7 @@ export function createApplication(
         ["/api/v1/auth/register", "/api/v1/auth/login"].includes(pathname) &&
         method === "POST"
       ) {
+        if (profiles) throw new HttpError(404, "This desktop app uses local profiles.");
         const ip = process.env.VERCEL
           ? String(req.headers["x-forwarded-for"] || "unknown")
               .split(",")[0]
@@ -360,7 +371,36 @@ export function createApplication(
       if (pathname.startsWith("/api/")) {
         const user = await userFor(req);
         if (!user) throw new HttpError(401, "Sign in to continue.");
+        if (profiles) {
+          const match = pathname.match(/^\/api\/v1\/desktop\/profiles(?:\/([a-zA-Z0-9-]+))?(?:\/(activate))?$/);
+          if (match) {
+            const [, id, action] = match;
+            if (!id && method === "GET") {
+              json({ profiles: await profiles.list(), activeId: user.id });
+              return;
+            }
+            if (id && action && method === "POST") {
+              const selected = await profiles.find(id) as User | undefined;
+              if (!selected) throw new HttpError(404, "Local profile not found.");
+              await profiles.activate(id);
+              json({ user: publicUser(selected) });
+              return;
+            }
+            if ((!id && method === "POST") || (id && !action && method === "PATCH")) {
+              const name = z.object({ name: z.string().trim().min(1).max(80) }).parse(await readBody(req)).name;
+              const local = await profiles.list();
+              if (local.some(profile => profile.id !== id && String(profile.name).toLowerCase() === name.toLowerCase()))
+                throw new HttpError(409, "A local profile already uses this name.");
+              const saved = (id ? await profiles.rename(id, name) : await profiles.create(name)) as User | undefined;
+              if (!saved) throw new HttpError(404, "Local profile not found.");
+              json({ user: publicUser(id && id !== user.id ? user : saved) }, id ? 200 : 201);
+              return;
+            }
+            throw new HttpError(405, "This profile action is not supported.");
+          }
+        }
         if (pathname === "/api/v1/auth/logout" && method === "POST") {
+          if (profiles) throw new HttpError(404, "Switch profiles in the desktop app.");
           const token = req.headers.cookie
             ?.split(";")
             .map((s) => s.trim())
@@ -376,6 +416,77 @@ export function createApplication(
           );
           json({ ok: true });
           return;
+        }
+        if (profiles) {
+          const transfer = pathname.match(/^\/api\/v1\/desktop\/warehouses\/([a-f0-9-]{36})\/export$/);
+          if (transfer && method === "GET") {
+            const warehouse = await getWarehouse(transfer[1], user);
+            const referenced = new Set(warehouse.records.flatMap(record => {
+              const match = localPhotoPath.exec(record.imageUrl ?? "");
+              return match?.[1] === warehouse.id ? [match[2]] : [];
+            }));
+            const photos = [];
+            let total = 0;
+            for (const id of referenced) {
+              const photo = await db.prepare("SELECT id,mime,data FROM record_images WHERE id=? AND warehouse_id=? AND tenant_id=?")
+                .get(id, warehouse.id, user.tenant_id);
+              if (!photo) continue;
+              total += String(photo.data).length;
+              if (total > portableLimit) throw new HttpError(413, "The warehouse export exceeds 32 MB.");
+              photos.push(photo);
+            }
+            const { id, config, records, itemMaster, events } = warehouse;
+            const bundle = { format: portableFormat, version: 1, warehouse: { id, config, records, itemMaster, events }, photos };
+            const bytes = JSON.stringify(bundle);
+            if (Buffer.byteLength(bytes) > portableLimit) throw new HttpError(413, "The warehouse export exceeds 32 MB.");
+            res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(bytes);
+            return;
+          }
+          if (pathname === "/api/v1/desktop/warehouses/import" && method === "POST") {
+            const bundle = portableSchema.parse(await readBody(req, portableLimit));
+            const seed = bundle.warehouse;
+            const layout = generateLayout(seed.config);
+            if (layout.errors.length) throw new HttpError(422, layout.errors[0]);
+            const id = randomUUID();
+            const at = new Date().toISOString();
+            const photos = new Map<string, { id: string; data: string; mime: string; digest: string }>();
+            const byDigest = new Map<string, string>();
+            for (const photo of bundle.photos) {
+              const bytes = Buffer.from(photo.data, "base64");
+              if (!imageSignature(bytes, photo.mime) || bytes.toString("base64") !== photo.data || photos.has(photo.id))
+                throw new HttpError(422, "The warehouse file contains an invalid photo.");
+              const digest = createHash("sha256").update(bytes).digest("hex");
+              const imageId = byDigest.get(digest) ?? randomUUID();
+              byDigest.set(digest, imageId);
+              photos.set(photo.id, { id: imageId, digest, mime: photo.mime, data: photo.data });
+            }
+            const records = seed.records.map(record => {
+              const ref = localPhotoPath.exec(record.imageUrl ?? "");
+              if (!ref) return record;
+              const image = ref[1] === seed.id ? photos.get(ref[2]) : undefined;
+              return { ...record, imageUrl: image ? `/api/v1/warehouses/${id}/images/${image.id}` : undefined };
+            });
+            const issue = validateRecordSet(records, seed.config);
+            if (issue) throw new HttpError(422, issue);
+            const warehouse: Warehouse = { ...seed, id, records, version: 1, createdAt: at, updatedAt: at,
+              events: [...seed.events.map(entry => ({ ...entry, entityId: entry.entityId === seed.id ? id : entry.entityId })),
+                event(user, id, "Warehouse imported", "Created a local copy from a portable warehouse file.")].slice(-2000) };
+            await db.exec("BEGIN");
+            try {
+              await db.prepare("INSERT INTO warehouses VALUES (?,?,?,?)").run(id, user.tenant_id, 1, JSON.stringify(warehouse));
+              for (const photo of photos.values()) {
+                await db.prepare("INSERT INTO record_images VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id,warehouse_id,digest) DO NOTHING")
+                  .run(photo.id, user.tenant_id, id, photo.mime, photo.data, photo.digest, at);
+              }
+              await db.exec("COMMIT");
+            } catch (error) {
+              await db.exec("ROLLBACK");
+              throw error;
+            }
+            json({ warehouse }, 201);
+            return;
+          }
         }
 
         if (pathname === "/api/v1/drafts" && method === "GET") {
