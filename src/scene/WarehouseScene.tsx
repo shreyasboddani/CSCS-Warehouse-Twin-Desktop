@@ -3,7 +3,7 @@ import type { WarehouseModels } from "./warehouseModels";
 import { formatFeet } from "../domain/units";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createWarehouseScene } from "./createWarehouseScene";
-import type { ViewMode } from "./createWarehouseScene";
+import type { ShellView, ViewMode } from "./createWarehouseScene";
 import { FloorPlan } from "../app/FloorPlan";
 import { generateLayout } from "../domain/warehouse";
 import type { ItemMasterEntry } from "../domain/itemMaster";
@@ -72,7 +72,7 @@ export default function WarehouseScene({
     setQuality(value);
     if (window.warehouseDesktop) desktopGraphics = value;
   }
-  const [exterior, setExterior] = useState(false);
+  const [exterior, setExterior] = useState<ShellView>("cutaway");
   const [floorId, setFloorId] = useState(initialFloorId || "");
   useEffect(() => {
     queueMicrotask(() => setFloorId(initialFloorId || ""));
@@ -260,24 +260,28 @@ export default function WarehouseScene({
           {mode !== "walk" && (selected || focus !== "aisle-view") && (
             <div className="shell-toggle">
               <button
-                className={!exterior ? "active" : ""}
-                onClick={() => setExterior(false)}
+                className={exterior === "cutaway" ? "active" : ""}
+                aria-pressed={exterior === "cutaway"}
+                onClick={() => setExterior("cutaway")}
               >
                 Interior cutaway
               </button>
               <button
-                className={exterior ? "active" : ""}
-                onClick={() => setExterior(true)}
+                className={exterior === "building" ? "active" : ""}
+                aria-pressed={exterior === "building"}
+                onClick={() => setExterior("building")}
               >
                 Complete building
               </button>
-              <span>
-                {exterior
-                  ? "Roof and all exterior walls visible"
-                  : config.design
-                    ? "Roof removed · near walls transparent"
-                    : "Roof removed · near walls transparent"}
-              </span>
+              {mode === "orbit" && (
+                <button className={exterior === "yard" ? "active" : ""} aria-pressed={exterior === "yard"}
+                  onClick={() => {
+                    callbacks.current.onSelect?.("");
+                    setExterior("yard");
+                  }}>
+                  Loading yard
+                </button>
+              )}
             </div>
           )}
           <div className="scene-compass">

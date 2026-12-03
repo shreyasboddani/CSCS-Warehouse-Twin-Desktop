@@ -8,12 +8,14 @@ const operationsNames = ["DockTruck", "WarehouseWorker", "PackingBench", "Qualit
   "RobotArmBase", "RobotArmLinkage", "ReturnsCage", "YardTree", "YardTreeSimple"] as const;
 type OperationsName = typeof operationsNames[number];
 export type SurfaceMaps = { map: T.Texture; normalMap: T.Texture; roughnessMap: T.Texture };
+export type YardFinishes = { asphalt: SurfaceMaps | null; concrete: SurfaceMaps | null; grass: SurfaceMaps | null };
 export type WarehouseModels = {
   carton: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   equipment: Map<ModelName, T.Object3D>;
   operations: Map<OperationsName, T.Object3D>;
   concrete: SurfaceMaps | null;
   shell: { cladding: SurfaceMaps | null; concrete: SurfaceMaps | null };
+  yard: YardFinishes;
   environment: T.Texture | null;
 };
 type Resources = {
@@ -35,6 +37,8 @@ export function loadWarehouseModels() {
   const concrete = surface("concrete");
   const shell = Promise.all([surface("cladding"), surface("wall-concrete")])
     .then(([cladding, concrete]) => ({ cladding, concrete }));
+  const yard = Promise.all([surface("yard-asphalt"), surface("yard-concrete"), surface("yard-grass")])
+    .then(([asphalt, concrete, grass]) => ({ asphalt, concrete, grass }));
   const reflections = import("three/addons/loaders/HDRLoader.js")
     .then(({ HDRLoader }) => new HDRLoader().loadAsync("/materials/warehouse-light.hdr"))
     .catch(() => null);
@@ -54,8 +58,8 @@ export function loadWarehouseModels() {
   loaded = Promise.all([
     import("three/addons/loaders/GLTFLoader.js")
       .then(({ GLTFLoader }) => new GLTFLoader().loadAsync("/models/warehouse-details.glb")),
-    concrete, shell, reflections, operations,
-  ]).then(([{ scene }, concrete, shell, environment, operations]) => {
+    concrete, shell, reflections, operations, yard,
+  ]).then(([{ scene }, concrete, shell, environment, operations, yard]) => {
     const carton = scene.getObjectByName("StorageCarton");
     if (!(carton instanceof T.Mesh) || !(carton.material instanceof T.MeshStandardMaterial)) return null;
     const equipment = new Map<ModelName, T.Object3D>();
@@ -63,12 +67,23 @@ export function loadWarehouseModels() {
       const model = scene.getObjectByName(name);
       if (model) equipment.set(name, model);
     }
-    return { carton, equipment, operations, concrete, shell, environment };
+    return { carton, equipment, operations, concrete, shell, environment, yard };
   }).catch((error) => {
     console.warn("Using fallback warehouse assets", error);
     return null;
   });
   return loaded;
+}
+
+let daylight: Promise<T.Texture | null> | undefined;
+export function loadDaylight() {
+  return daylight ??= import("three/addons/loaders/HDRLoader.js")
+    .then(({ HDRLoader }) => new HDRLoader().loadAsync("/materials/daylight-sky.hdr"))
+    .then((texture) => {
+      texture.mapping = T.EquirectangularReflectionMapping;
+      return texture;
+    })
+    .catch(() => null);
 }
 
 export function applySurfaceMaps(material: T.MeshStandardMaterial, texture: SurfaceMaps,

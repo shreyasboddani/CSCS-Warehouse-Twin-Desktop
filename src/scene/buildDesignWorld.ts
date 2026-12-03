@@ -2,7 +2,7 @@ import { buildingFinishes } from "./buildingFinishes";
 import { addRackModels, applyStudioConcrete, hangAisleFixtures, placeOperation, renderModels } from "./warehouseModels";
 import { addYard } from "./yardEnvironment";
 import type { WarehouseModels } from "./warehouseModels";
-import { addStorageStock, indexSceneStock } from "./storageStock";
+import { addStorageStock, indexSceneStock, packageLoads, packageMaterials } from "./storageStock";
 import type { ItemMasterEntry } from "../domain/itemMaster";
 import * as T from "three";
 import { industrialAssets, industrialSurfaces } from "./industrialAssets";
@@ -107,6 +107,7 @@ export function buildDesignWorld({
   const modeled = models && renderModels(models, resources, c.rackFinish, efficientAssets);
   const operations = modeled?.operations;
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
+  const stockMaterials = packageMaterials(modeled?.cartonMaterial || cardboard, resources);
   const finishes = industrialSurfaces(resources, [1 / 6, 1 / 6]);
   floorMat.map = finishes.concrete;
   floorMat.bumpMap = finishes.concreteDetail;
@@ -191,6 +192,7 @@ export function buildDesignWorld({
   const stock = indexSceneStock(records, itemMaster);
   const proxy = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, visible: false });
   const stockMarker = new T.MeshBasicMaterial({ color: "#f5af36" });
+  const drawLoad = packageLoads(stock, cube, stockMarker, stockMaterials, !efficientAssets, modeled?.cartonGeometry);
   materials.add(proxy);
   materials.add(stockMarker);
   const shapeFor = (points: { x: number; z: number }[]) => {
@@ -226,6 +228,7 @@ export function buildDesignWorld({
   const yard = addYard(root, resources, {
     width: c.width, depth: c.depth, yard: c.yardDepth ?? 12, elevation: -.50, simple: efficientAssets,
     tree: operations?.get("YardTree"), simpleTree: operations?.get("YardTreeSimple"),
+    truck: operations?.get("DockTruck"), finishes: models?.yard,
   });
   instanceStatic(yard);
   const dockedTrucks = new Set(records.filter((record) =>
@@ -451,7 +454,7 @@ export function buildDesignWorld({
         for (let z = -m.bays * 1.2 + 1; z < m.bays * 1.2; z += 5)
           architecture.paintArrow(g, 0, z);
         addStorageStock({
-          root, geometry: cube, cartonGeometry: modeled?.cartonGeometry, carton: modeled?.cartonMaterial || cardboard,
+          root, geometry: cube, cartonGeometry: modeled?.cartonGeometry, materialFor: stockMaterials,
           marker: stockMarker, proxy,
           bins: moduleLocations, stock, pickIds: binMeshes, binsPerBay: m.bins,
           angle: (-m.rotation * Math.PI) / 180, deckOffset: -0.065, compact,
@@ -655,7 +658,9 @@ export function buildDesignWorld({
           box(g, -m.width * 0.32, m.height + 0.14, -m.depth * 0.25, 0.35, 0.28, 0.27, white);
           box(g, -m.width * 0.32, m.height + 0.2, -m.depth * 0.25 + 0.14, 0.27, 0.035, 0.01, dark);
         }
-        if (designPreview || (loc && stock.has(loc.id)))
+        if (!(loc && drawLoad(g, loc.id, -m.width * .17, m.height + .025, 0, {
+          width: m.width * .42, depth: m.depth * .63, height: .65,
+        })) && designPreview)
           box(g, -m.width * 0.25, m.height + 0.15, 0, 0.5, 0.3, 0.5, cardboard);
 
         if (!compact && ["packing", "quality"].includes(m.kind) &&
@@ -688,8 +693,10 @@ export function buildDesignWorld({
           else box(g, 0, 0.12, 0, 1.1, 0.2, 1.2, pallet);
         }
         if (
-          designPreview ||
-          (loc && stock.has(loc.id))
+          !(loc && drawLoad(g, loc.id, 0, m.kind === "returns" ? .20 : .22, 0, {
+            width: Math.min(m.width, 1.05), depth: Math.min(m.depth, .93),
+            height: m.kind === "returns" ? .88 : 1.25,
+          })) && designPreview
         )
           for (let i = 0; i < 3; i++)
             box(

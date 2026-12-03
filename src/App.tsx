@@ -1,4 +1,4 @@
-import { indexItemMaster, isPhysicalStock, itemKey } from "./domain/itemMaster";
+import { cartonStyles, indexItemMaster, isPhysicalStock, itemKey } from "./domain/itemMaster";
 import { packCartons, storageBinSize } from "./domain/cartons";
 import { InventoryExplorer, PhotoEditor, ProductPhoto, LocationPicker } from "./app/InventoryExplorer";
 import { searchRecords } from "./domain/search";
@@ -59,6 +59,7 @@ import { DesignEditor } from "./app/DesignEditor";
 import { FloorPlan, LayoutPlacement } from "./app/FloorPlan";
 import {
   CsvImport,
+  PackagingEditor,
   LocationMappings,
   CapacityDialog,
   OperationsOverview,
@@ -343,13 +344,11 @@ function Dashboard() {
     <div className="page">
       <div className="page-top">
         <span className="breadcrumb">{user?.workspace} / Overview</span>
-        <span className="subtle">SPATIAL OPERATIONS</span>
       </div>
       <header className="page-heading">
         <div>
-          <span className="eyebrow">YOUR NETWORK, IN PERSPECTIVE</span>
           <h1>Warehouses</h1>
-          <p>A place for every operation. A perspective on every location.</p>
+          <p>Open a warehouse to edit its layout, inspect stock, or import CSCS data.</p>
         </div>
         <Link className="button" to="/app/new">
           <Icon name="plus" />
@@ -1599,6 +1598,7 @@ function Twin({ preview = false }: { preview?: boolean }) {
     record: OperationalRecord;
     type: Operation["type"];
   } | null>(null);
+  const [packagingRecord, setPackagingRecord] = useState<OperationalRecord | null>(null);
   const modelExporter = useRef<(() => Promise<Blob>) | null>(null);
   const [expanded, setExpanded] = useState(false),
     [exporting, setExporting] = useState(false);
@@ -1999,6 +1999,9 @@ function Twin({ preview = false }: { preview?: boolean }) {
                   </span>
                 ) : <span>{records.length} record{records.length === 1 ? "" : "s"}</span>}
               </div>
+              {!!packing?.cartons.length && (
+                <p className="bin-carton-count">{packing.cartons.length} {packing.cartons.length === 1 ? "package" : "packages"} shown in 3D</p>
+              )}
               {!!packing?.unrepresented && (
                 <p className="stock-render-note">
                   Some stock is marked in amber. Check the records below for full quantities. 3D cartons depend on Item Master dimensions, available shelf space and the display limit.
@@ -2042,6 +2045,10 @@ function Twin({ preview = false }: { preview?: boolean }) {
                       {item && (
                         <div><dt>W × D × H</dt><dd>{formatFeet(item.width, 2)} × {formatFeet(item.depth, 2)} × {formatFeet(item.height, 2)} ft</dd></div>
                       )}
+                      {item?.packaging && (
+                        <div><dt>Packaging</dt><dd>{cartonStyles[item.packaging.style]}{item.packaging.unitsPerCarton ?
+                          ` · ${item.packaging.unitsPerCarton} per carton` : ""}</dd></div>
+                      )}
                       {r.reference && (
                         <div>
                           <dt>Reference</dt>
@@ -2082,6 +2089,8 @@ function Twin({ preview = false }: { preview?: boolean }) {
                     )}
                     {!preview && (
                       <div className="operation-buttons">
+                        {r.sku && isPhysicalStock(r) &&
+                          <button className="button secondary small" onClick={() => setPackagingRecord(r)}>Packaging</button>}
                         {availableOperations(r).map((type) => (
                           <button
                             className="button secondary small"
@@ -2485,6 +2494,11 @@ function Twin({ preview = false }: { preview?: boolean }) {
           onClose={closeWorkflow}
           onSaved={setWarehouse}
         />
+      )}
+      {packagingRecord && (
+        <PackagingEditor warehouse={warehouse} record={packagingRecord}
+          item={items.get(itemKey(packagingRecord.sku, packagingRecord.unit))}
+          onClose={() => setPackagingRecord(null)} onSaved={setWarehouse} />
       )}
       {activeWorkflow === "mappings" && (
         <LocationMappings

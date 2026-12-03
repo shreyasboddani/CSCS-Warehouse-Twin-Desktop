@@ -1,26 +1,31 @@
 /* Desktop surfaces leave the warehouse itself as the strongest visual element. */
 .desktop-client {
-  --desktop-ink: #15222b;
-  --desktop-muted: #536573;
-  --desktop-outline: #cbd7de;
-  --desktop-brand: #116459;
+  --desktop-ink: #17243b;
+  --desktop-muted: #52627a;
+  --desktop-outline: #cdd8ea;
+  --desktop-brand: #225fcb;
+  --desktop-blue-deep: #174698;
+  --desktop-blue-pale: #e7efff;
+  --teal: #3a78dd;
   --desktop-panel: rgb(255 255 255 / 78%);
   --desktop-surface-glow: inset 0 1px 0 #fffffff5, 0 10px 30px #30556412;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color: var(--desktop-ink);
-  background: #e8eef1;
+  background: #edf3fc;
 }
 .desktop-client body {
+  font-family: inherit;
+  color: var(--desktop-ink);
   background:
-    radial-gradient(ellipse at 75% -16%, #d0e6df 0%, transparent 54%),
-    radial-gradient(ellipse at 7% 6%, #e7edf6 0%, transparent 46%), #edf1f3;
+    radial-gradient(ellipse at 75% -16%, #d2e4ff 0%, transparent 54%),
+    radial-gradient(ellipse at 7% 6%, #eaeaff 0%, transparent 46%), #eef3fa;
 }
 .desktop-client .app-shell > .sidebar {
   margin: 12px 0 12px 12px;
   top: 12px;
   height: calc(100vh - 24px);
   color: var(--desktop-ink);
-  background: linear-gradient(145deg, #fafcfce8, #f4f8facb);
+  background: linear-gradient(145deg, #fbfdffe8, #f0f5ffcb);
   border: 1px solid #ffffffbf;
   border-radius: 22px;
   box-shadow: var(--desktop-surface-glow);
@@ -36,9 +41,9 @@
 }
 .desktop-client .sidebar nav a { color: #4c606c; border-radius: 12px; }
 .desktop-client .sidebar nav a.active {
-  color: #135b51;
-  background: #e2f1e9;
-  box-shadow: inset 0 1px 0 #f5fff9;
+  color: #164da5;
+  background: #e1ecff;
+  box-shadow: inset 0 1px 0 #f3f8ff;
 }
 .desktop-client .page h1,
 .desktop-client .twin-header h1,
@@ -52,16 +57,16 @@
 .desktop-client .twin-header .back-link { color: var(--desktop-muted); }
 .desktop-client .twin-header p { font-size: 13px; }
 .desktop-client .twin-header .actions { gap: 8px; }
-.desktop-client .button { color: #fff; background: #155c51; border-radius: 11px; }
+.desktop-client .button { color: #fff; background: #1d5bc6; border-radius: 11px; }
 .desktop-client .button:hover { filter: brightness(1.09); }
 .desktop-client .button.secondary {
-  color: #21414a;
-  border: 1px solid #d7e2e5;
-  background: #f8fbfbd4;
+  color: #254571;
+  border: 1px solid #d7e2f1;
+  background: #f9fbffd4;
   box-shadow: inset 0 1px 0 #fff;
 }
 .desktop-client .button:disabled { opacity: .54; }
-.desktop-client :focus-visible { outline: 2px solid #008977; outline-offset: 3px; }
+.desktop-client :focus-visible { outline: 2px solid #3075dd; outline-offset: 3px; }
 
 .desktop-client .zone-nav {
   border: 1px solid #fff;
@@ -72,8 +77,8 @@
   padding: 5px;
 }
 .desktop-client .zone-nav button { border-radius: 12px; font-size: 13px; color: #4e626d; }
-.desktop-client .zone-nav button.active { color: #125d52; background: #dcece6; }
-.desktop-client .zone-nav .zone-count { background: #ffffffbb; color: #45666c; }
+.desktop-client .zone-nav button.active { color: #1c54a8; background: #e0ebfc; }
+.desktop-client .zone-nav .zone-count { background: #ffffffbb; color: #46658c; }
 .desktop-client .twin-layout { gap: 16px; }
 .desktop-client .viewport,
 .desktop-client .builder-preview,
@@ -85,7 +90,7 @@
   box-shadow: 0 18px 44px #24455b24, 0 2px 8px #203e4d0d;
 }
 .desktop-client .viewport { height: clamp(540px, 74vh, 920px); }
-.desktop-client .twin-layout-expanded { background: #edf2f4; }
+.desktop-client .twin-layout-expanded { background: #eff4fc; }
 .desktop-client .twin-layout-expanded > .viewport { height: 100%; }
 .desktop-client .viewport-controls { top: 15px; z-index: 5; }
 .desktop-client .viewport .segmented,
@@ -97,7 +102,7 @@
 .desktop-client .viewport .scene-hover,
 .desktop-client .viewport .walk-pad {
   border: 1px solid #ffffffe0;
-  background: linear-gradient(155deg, #f9fdfde8, #eaf2f4b8);
+  background: linear-gradient(155deg, #fafcffe8, #edf4ffb8);
   color: #1c303b;
   box-shadow: inset 0 1px 0 #ffffffcf, 0 6px 23px #07141e3c;
   backdrop-filter: blur(18px) saturate(145%);
@@ -109,15 +114,15 @@
   border-radius: 11px;
   min-height: 34px;
 }
-.desktop-client .viewport .segmented button.active { background: #fffffff2; color: #12584f; box-shadow: 0 2px 8px #1c536421; }
+.desktop-client .viewport .segmented button.active { background: #fffffff2; color: #1b54ae; box-shadow: 0 2px 8px #1c536421; }
 .desktop-client .viewport .scene-quality-control { top: 70px; align-items: stretch; flex-direction: column; max-width: 216px; }
 .desktop-client .viewport .scene-quality-control label {
   display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: inherit;
 }
 .desktop-client .viewport .scene-quality-control select { min-height: 0; padding: 4px; }
 .desktop-client .viewport .scene-quality-control button {
-  padding: 6px 9px; border: 1px solid #acc7c1; border-radius: 8px; background: #f8fffc;
-  color: #10554a; font: inherit; font-weight: 650; cursor: pointer;
+  padding: 6px 9px; border: 1px solid #b4cbeb; border-radius: 8px; background: #f4f8ff;
+  color: #1c52a2; font: inherit; font-weight: 650; cursor: pointer;
 }
 .desktop-client .viewport .scene-quality-control button:disabled { opacity: .65; cursor: wait; }
 .desktop-client .viewport .scene-quality-control [role="status"] { overflow-wrap: anywhere; }
@@ -167,7 +172,7 @@
 }
 .desktop-client .inventory-explorer,
 .desktop-client .directory { background: #ffffffc9; border-radius: 20px; }
-.desktop-client .inspector .eyebrow { color: #4c6d75; font-size: 10px; letter-spacing: .105em; }
+.desktop-client .inspector .eyebrow { color: #4b6591; font-size: 10px; letter-spacing: .105em; }
 .desktop-client .workspace-shortcuts { margin-top: 18px; }
 .desktop-client .builder-actions button,
 .desktop-client .design-workspace button { border-radius: 9px; }
@@ -200,3 +205,108 @@
 .desktop-client .connection-metrics { display: flex; gap: 24px; flex-wrap: wrap; margin: 20px 0; }
 .desktop-client .connection-metrics dt { font-size: 11px; color: #526572; }
 .desktop-client .connection-metrics dd { margin: 4px 0 0; font-size: 19px; font-weight: 620; }
+
+.desktop-client {
+  accent-color: var(--desktop-brand);
+}
+.desktop-client .dot,
+.desktop-client .desktop-home-status i {
+  background: #4488ed;
+}
+.desktop-client .button {
+  min-height: 39px;
+  font-weight: 650;
+  background: linear-gradient(180deg, #3779e6, #1b55b9);
+  box-shadow: inset 0 1px 0 #ffffff35, 0 3px 8px #2350a32b;
+}
+.desktop-client .button.small { min-height: 33px; }
+.desktop-client .button.secondary {
+  background: linear-gradient(180deg, #fff, #f3f7ff);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 6px #23385d0a;
+}
+.desktop-client .desktop-home-actions .button { color: white; }
+.desktop-client .desktop-home-content {
+  background: radial-gradient(ellipse at 100% 30%, #24456b, transparent 65%),
+    linear-gradient(160deg, #152236, #0d172a);
+}
+.desktop-client .desktop-secondary {
+  color: #d9e8ff;
+  padding: 9px 12px;
+  border: 1px solid #adcbff37;
+  border-radius: 10px;
+  background: #e5efff0d;
+}
+.desktop-client .desktop-secondary:hover { background: #e5efff20; }
+.desktop-client .workspace-label .workspace-icon {
+  background: #e4efff;
+  color: var(--desktop-blue-deep);
+  border-radius: 9px;
+}
+.desktop-client .sidebar nav a { min-height: 39px; font-size: 13px; }
+.desktop-client .sidebar nav a:hover { background: #e4edfc94; }
+.desktop-client .sidebar nav a.active { font-weight: 650; }
+.desktop-client .page-heading { gap: 18px; align-items: end; }
+.desktop-client .page-heading p { color: var(--desktop-muted); }
+.desktop-client .metrics > div,
+.desktop-client .empty-state,
+.desktop-client .auth-form,
+.desktop-client .builder-controls,
+.desktop-client .workspace-shortcuts {
+  border: 1px solid #e1e9f6;
+  border-radius: 19px;
+  background: #ffffffe0;
+  box-shadow: inset 0 1px 0 #fff, 0 7px 22px #243a650a;
+}
+.desktop-client .warehouse-card { overflow: hidden; }
+.desktop-client .warehouse-card:hover,
+.desktop-client .inventory-card:hover { border-color: #a7c2ec; box-shadow: 0 10px 28px #284d8c19; }
+.desktop-client .warehouse-card h3,
+.desktop-client .record-card h3 { color: #1c3051; font-weight: 680; }
+.desktop-client .zone-nav button.active,
+.desktop-client .shell-toggle button.active,
+.desktop-client .stock-badge.stocked,
+.desktop-client .template-options button.selected {
+  color: var(--desktop-blue-deep);
+  background: var(--desktop-blue-pale);
+}
+.desktop-client .template-options button.selected { border-color: #a1c0f4; }
+.desktop-client .builder-steps button.active span { background: var(--desktop-brand); }
+.desktop-client .text-button,
+.desktop-client .back-link,
+.desktop-client .auth-switch a { color: var(--desktop-blue-deep); }
+.desktop-client :is(input, select, textarea):not([type="checkbox"]):not([type="range"]) {
+  border-radius: 10px;
+  border-color: #cfdbef;
+}
+.desktop-client :is(input, select, textarea):focus-visible {
+  outline: 0;
+  border-color: #6698eb;
+  box-shadow: 0 0 0 3px #3275e22c;
+}
+.desktop-client input[type="range"],
+.desktop-client input[type="checkbox"] { accent-color: var(--desktop-brand); }
+.desktop-client .inventory-explorer header,
+.desktop-client .inspector-heading { scroll-margin-block-start: 20px; }
+.desktop-client .bin-carton-count { margin: 5px 0 12px; color: #62728a; font-size: 12px; }
+.desktop-client .packaging-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.desktop-client .packaging-form label { margin: 0; }
+.desktop-client .packaging-form > :is(small, fieldset, .actions, .error) { grid-column: 1 / -1; }
+.desktop-client .packaging-form fieldset { border: 1px solid #dce6f5; border-radius: 11px; padding: 10px 12px 12px; min-width: 0; }
+.desktop-client .packaging-form legend { padding: 0 5px; font-size: 12px; font-weight: 650; }
+.desktop-client .packaging-dimensions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.desktop-client .packaging-form .actions { justify-content: flex-end; padding-top: 6px; }
+.desktop-client .workflow-modal > .subtle:has(+ .packaging-form) { margin: 8px 0 16px; }
+.desktop-client .viewport .scene-quality-control select { border: 0; padding: 2px; }
+.desktop-client .viewport .scene-quality-control :is(label, select) { margin: 0; }
+.desktop-client .viewport .shell-toggle { max-width: calc(100% - 210px); flex-wrap: wrap; }
+@media (max-width: 880px) {
+  .desktop-client .viewport .shell-toggle { max-width: calc(100% - 165px); }
+}
+@media (max-width: 640px) {
+  .desktop-client .packaging-dimensions { grid-template-columns: 1fr; }
+  .desktop-client .packaging-form { grid-template-columns: 1fr; }
+}

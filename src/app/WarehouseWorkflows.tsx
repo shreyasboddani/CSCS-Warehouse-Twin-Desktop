@@ -5,8 +5,9 @@ import { api } from "./service";
 import { generateLayout, validateRecordSet, zones } from "../domain/warehouse";
 import type { Warehouse, OperationalRecord } from "../domain/warehouse";
 import { importCsv, importItemMaster, inventorySample, itemMasterSample, sampleCsv } from "../domain/csv";
-import { formatFeet } from "../domain/units";
-import { indexItemMaster, itemKey, isPhysicalStock } from "../domain/itemMaster";
+import { formatFeet, meters } from "../domain/units";
+import { cartonStyles, indexItemMaster, itemKey, isPhysicalStock } from "../domain/itemMaster";
+import type { CartonStyle, ItemMasterEntry } from "../domain/itemMaster";
 import type { Operation } from "../domain/operations";
 import type { operationalSummary } from "../domain/summary";
 
@@ -509,6 +510,77 @@ export function CsvImport({ warehouse, onClose, onSaved, initialMode = "inventor
     </Modal>
   );
 }
+
+export function PackagingEditor({ warehouse, record, item, onClose, onSaved }: Props & {
+  record: OperationalRecord;
+  item?: ItemMasterEntry;
+}) {
+  const [style, setStyle] = useState<CartonStyle>(item?.packaging?.style ?? "auto");
+  const [casePack, setCasePack] = useState(String(item?.packaging?.unitsPerCarton ?? ""));
+  const [dimensions, setDimensions] = useState({ width: "", depth: "", height: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Modal title="Packaging" onClose={onClose}>
+      <p className="subtle">{item?.name || record.label} · {record.sku} · {record.unit || "units"}</p>
+      <form className="packaging-form" onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError("");
+        try {
+          const result = await api<{ warehouse: Warehouse }>("/warehouses/" + warehouse.id + "/packaging", "POST", {
+            version: warehouse.version,
+            packaging: {
+              recordId: record.id,
+              profile: { style, unitsPerCarton: casePack ? Number(casePack) : undefined },
+              dimensions: item ? undefined : {
+                width: meters(Number(dimensions.width)),
+                depth: meters(Number(dimensions.depth)),
+                height: meters(Number(dimensions.height)),
+              },
+            },
+          });
+          onSaved(result.warehouse);
+          onClose();
+        } catch (error) {
+          setError(error instanceof Error ? error.message : "Could not save packaging.");
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <label>Box style
+          <select value={style} onChange={(event) => setStyle(event.target.value as CartonStyle)}>
+            {Object.entries(cartonStyles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label>Units per carton
+          <input type="number" min="1" max="216" step="1" placeholder="Automatic" value={casePack}
+            onChange={(event) => setCasePack(event.target.value)} />
+        </label>
+        <small>Use 1 for individual boxes. Leave blank to group small items automatically. This applies to the same SKU and stock unit throughout the warehouse.</small>
+        {!item && (
+          <fieldset>
+            <legend>Dimensions of one stocked unit</legend>
+            <div className="packaging-dimensions">
+              {(["width", "depth", "height"] as const).map((axis) => (
+                <label key={axis}>{axis[0].toUpperCase() + axis.slice(1)} (ft)
+                  <input type="number" min=".001" max="328" step="any" required value={dimensions[axis]}
+                    onChange={(event) => setDimensions({ ...dimensions, [axis]: event.target.value })} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="actions">
+          <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+          <button className="button" disabled={busy}>{busy ? "Saving…" : "Save packaging"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function LocationMappings({ warehouse, onClose, onSaved }: Props) {
   const [mappings, setMappings] = useState(
       warehouse.config.locationMappings || [],

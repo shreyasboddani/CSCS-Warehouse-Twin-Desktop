@@ -1,4 +1,5 @@
 import type { WarehouseModels } from "./warehouseModels";
+import { loadDaylight } from "./warehouseModels";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -14,11 +15,13 @@ import {
 } from "../domain/navigation";
 import { layoutCapacity, zones } from "../domain/warehouse";
 import { floorElevation } from "../domain/design";
+import { dockPose } from "../domain/facility";
 import type { ItemMasterEntry } from "../domain/itemMaster";
 import type { WarehouseConfig, OperationalRecord } from "../domain/warehouse";
 import type { Point2 } from "../domain/navigation";
 import type { AutomationState } from "../domain/automation";
 export type ViewMode = "orbit" | "plan" | "walk";
+export type ShellView = "cutaway" | "building" | "yard";
 type Options = {
   config: WarehouseConfig;
   records: OperationalRecord[];
@@ -55,7 +58,9 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   scene.add(world.root);
   world.ceiling.name = "WarehouseRoof";
   world.interiorShell.name = "WarehouseShell";
-  scene.background = new T.Color("#e9eff5");
+  const interiorBackground = new T.Color("#e9eff5");
+  const outdoorBackground = new T.Color("#c0d5e6");
+  scene.background = interiorBackground;
   scene.fog = new T.Fog(
     "#e9eff5",
     Math.max(c.width, c.depth) * 2,
@@ -179,6 +184,11 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   }
   const locations = new Map(world.layout.locations.map((l) => [l.id, l]));
   const modules = new Map(c.design?.floors.flatMap((f) => f.modules.map((m) => [m.id, m] as const)));
+  const yardDock = options.records
+    .filter((record) => record.kind === "Truck" && ["At dock", "On hold"].includes(record.status))
+    .map((record) => locations.get(record.locationId))
+    .find((location) => location?.zone === "inbound" || location?.zone === "outbound") ??
+    world.layout.locations.find((location) => location.zone === "inbound" || location.zone === "outbound");
   const racks = new Map(world.layout.racks.map((r) => [`${r.floorId || ""}:${r.aisle}:${r.side}`, r]));
   const yard = world.root.getObjectByName("Warehouse grounds");
   const scenery = new Set<T.Object3D>();
@@ -193,11 +203,14 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     pointer = new T.Vector2(),
     keys = new Set<string>();
   let hasDrawn = false, insideAisle = false, exporting = false;
+  let outdoorSky: T.Texture | null | undefined;
+  let outdoorEnvironment: T.WebGLRenderTarget | undefined;
+  let requestedSky = false, disposed = false;
   let mode: ViewMode = "orbit",
     focusId: string | undefined,
     walkElevation = 0,
     navigationConfig = c,
-    exterior = false,
+    shellView: ShellView = "cutaway",
     activeFloorId: string | undefined,
     yaw = 0,
     pitch = 0,
@@ -250,14 +263,40 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   }
   function updateShell() {
     const inside = mode === "walk" || insideAisle;
-    world.ceiling.visible = inside || exterior;
-    world.setShell(inside || exterior);
+    const outdoors = !inside && shellView !== "cutaway";
+    if (outdoors && !requestedSky && !compact) {
+      requestedSky = true;
+      void loadDaylight().then((sky) => {
+        if (disposed || !sky) return;
+        outdoorSky = sky;
+        if (!efficient) {
+          const generator = new T.PMREMGenerator(renderer);
+          outdoorEnvironment = generator.fromEquirectangular(sky);
+          generator.dispose();
+        }
+        updateShell();
+        wake();
+      });
+    }
+    world.ceiling.visible = inside || shellView !== "cutaway";
+    world.setShell(inside || shellView !== "cutaway");
     const studioInterior = studio && inside;
     sun.visible = !studioInterior;
     bounce.intensity = studioInterior ? (mode === "walk" ? .36 : .31) : .47;
     fill.intensity = studioInterior ? .13 : .32;
     zoneLights.forEach((light) => { light.intensity = studioInterior ? 43 : 92; });
-    scene.environmentIntensity = studioInterior ? .26 : inside ? (hdr ? .42 : .37) : (hdr ? .53 : .45);
+    scene.background = outdoors ? outdoorSky || outdoorBackground : interiorBackground;
+    scene.backgroundIntensity = outdoors && outdoorSky ? .67 : 1;
+    scene.backgroundRotation.y = Math.PI * .31;
+    scene.environment = outdoors && outdoorEnvironment ? outdoorEnvironment.texture : environment.texture;
+    scene.environmentRotation.y = outdoors ? Math.PI * .31 : -Math.PI / 3;
+    scene.environmentIntensity = outdoors && outdoorEnvironment ? .19 :
+      studioInterior ? .26 : inside ? (hdr ? .42 : .37) : (hdr ? .53 : .45);
+    if (scene.fog instanceof T.Fog) {
+      scene.fog.color.copy(outdoors ? outdoorBackground : interiorBackground);
+      scene.fog.near = outdoors ? siteSize * 1.25 : size * 2;
+      scene.fog.far = outdoors ? siteSize * 4 : size * 5;
+    }
     renderer.toneMappingExposure = inside ? .88 : .98;
     renderer.shadowMap.needsUpdate = true;
   }
@@ -266,6 +305,8 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     wake();
     const previous = mode;
     mode = nextMode;
+    const openSite = mode === "orbit" && !id && shellView !== "cutaway";
+    if (openSite) id = shellView === "yard" ? "yard-view" : "site-view";
     focusId = id;
     if (highBay) highBay.visible = false;
     aisleLights.forEach((light) => { light.visible = false; });
@@ -374,7 +415,18 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
           );
     const entryRack = insideAisle ? world.layout.racks.find((rack) =>
       rack.side === "L" && (!floorId || rack.floorId === floorId)) : undefined;
-    if (id === "site-view") {
+    if (id === "yard-view" && yardDock) {
+      const dock = yardDock.moduleId ? modules.get(yardDock.moduleId) : undefined;
+      const pose = dock ? { x: dock.x, z: dock.z, rotation: -T.MathUtils.degToRad(dock.rotation) }
+        : dockPose(yardDock, c);
+      const outward = new T.Vector3(-Math.sin(pose.rotation), 0, -Math.cos(pose.rotation));
+      const sideways = new T.Vector3(Math.cos(pose.rotation), 0, -Math.sin(pose.rotation));
+      const portal = new T.Vector3(pose.x, yardDock.y, pose.z).addScaledVector(outward, dock ? dock.depth / 2 : 0);
+      to = portal.clone().addScaledVector(outward, 22.2).addScaledVector(sideways, 13.8);
+      to.y += 2.75;
+      point.copy(portal).addScaledVector(outward, 7.6).addScaledVector(sideways, 1.0);
+      point.y += 2.35;
+    } else if (id === "site-view") {
       to.set(siteSize * .58, siteSize * .54, siteSize * .65);
     } else if (entryRack) {
       const angle = (-(entryRack.rotation || 0) * Math.PI) / 180;
@@ -747,12 +799,12 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       renderer.shadowMap.needsUpdate = true;
     },
     setKey,
-    setExterior: (value: boolean) => {
-      if (exterior === value) return;
+    setExterior: (value: ShellView) => {
+      if (shellView === value) return;
       wake();
-      exterior = value;
-      if (mode === "orbit" && (!focusId || focusId === "site-view")) {
-        focus(value ? "site-view" : undefined, mode, activeFloorId);
+      shellView = value;
+      if (mode === "orbit" && (value === "yard" || !focusId || focusId === "site-view" || focusId === "yard-view")) {
+        focus(undefined, mode, activeFloorId);
       } else updateShell();
     },
     exportModel: async (view?: "viewport") => {
@@ -762,7 +814,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         shot.userData = {
           aspect: camera.aspect,
           interior: insideAisle || mode === "walk",
-          exterior: exterior && !insideAisle && mode !== "walk",
+          exterior: shellView !== "cutaway" && !insideAisle && mode !== "walk",
         };
       }
       const { GLTFExporter } =
@@ -805,6 +857,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       }
     },
     dispose: () => {
+      disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
@@ -821,6 +874,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       routeGeo.dispose();
       routeMat.dispose();
       environment.dispose();
+      outdoorEnvironment?.dispose();
       world.dispose();
       renderer.domElement.removeEventListener("webglcontextlost", lost);
       renderer.dispose();

@@ -117,7 +117,7 @@ export function importItemMaster(text: string, existing: ItemMasterEntry[] = [])
       seen.add(key);
       if (items.has(key)) updated++;
       else added++;
-      items.set(key, result.data);
+      items.set(key, { ...result.data, packaging: items.get(key)?.packaging });
     }
   });
   if (items.size > 10000) errors.push("The Item Master is limited to 10,000 SKU and unit combinations.");

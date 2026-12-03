@@ -11,6 +11,8 @@ extraResources:
     to: render-warehouse.py
 npmRebuild: false
 asar: true
+asarUnpack:
+  - dist/materials/daylight-sky.hdr
 artifactName: "CSCS-Warehouse-Twin-${version}-${os}-${arch}.${ext}"
 mac:
   icon: desktop/icon.png

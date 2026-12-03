@@ -2,7 +2,7 @@ import { buildingFinishes } from "./buildingFinishes";
 import { addRackModels, applyStudioConcrete, hangAisleFixtures, placeOperation, renderModels } from "./warehouseModels";
 import { addYard } from "./yardEnvironment";
 import type { WarehouseModels } from "./warehouseModels";
-import { addStorageStock, indexSceneStock } from "./storageStock";
+import { addStorageStock, indexSceneStock, packageLoads, packageMaterials } from "./storageStock";
 import type { ItemMasterEntry } from "../domain/itemMaster";
 import * as T from "three";
 import { industrialAssets, industrialSurfaces } from "./industrialAssets";
@@ -304,6 +304,7 @@ export function buildWarehouseWorld({
   const yard = addYard(root, resources, {
     width: c.width, depth: c.depth, yard: c.yardDepth ?? 12, elevation: -.60, simple: efficientAssets,
     tree: operations?.get("YardTree"), simpleTree: operations?.get("YardTreeSimple"),
+    truck: operations?.get("DockTruck"), finishes: models?.yard,
   });
   // Architectural perimeter walls with continuous clerestory glazing.
   architecture.wall(root, { x: -c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2 });
@@ -682,9 +683,12 @@ export function buildWarehouseWorld({
   }
   const occupied = indexSceneStock(records, itemMaster);
   const stockMarker = new T.MeshBasicMaterial({ color: "#f5af36" });
+  const stockMaterials = packageMaterials(modeled?.cartonMaterial || m.carton, resources);
+  const drawLoad = packageLoads(occupied, boxGeo, stockMarker, stockMaterials, !efficientAssets, modeled?.cartonGeometry);
   materials.add(stockMarker);
   addStorageStock({
-    root, geometry: boxGeo, cartonGeometry: modeled?.cartonGeometry, carton: modeled?.cartonMaterial || m.carton,
+    root, geometry: boxGeo, cartonGeometry: modeled?.cartonGeometry,
+    materialFor: stockMaterials,
     marker: stockMarker, proxy: m.empty,
     bins: layout.locations.filter((location) => location.zone === "storage"),
     stock: occupied, pickIds: binMeshes, binsPerBay: c.bins, deckOffset: -0.1675, compact,
@@ -736,7 +740,7 @@ export function buildWarehouseWorld({
     operators.push({ arm, phase: x + z });
     return p;
   }
-  function pallet(parent: T.Object3D, x: number, z: number, stack = true) {
+  function pallet(parent: T.Object3D, x: number, z: number, id: string) {
     const detailedPallet = modeled?.equipment.get("TimberPallet")?.clone();
     if (detailedPallet) {
       detailedPallet.position.set(x, 0, z);
@@ -748,7 +752,7 @@ export function buildWarehouseWorld({
       for (let dz = -0.48; dz <= 0.5; dz += 0.22)
         box(parent, x, 0.18, z + dz, 1.15, 0.06, 0.14, m.wood);
     }
-    if (stack) {
+    if (!drawLoad(parent, id, x, .215, z, { width: 1.08, depth: .97, height: 1.22 }) && designPreview) {
       box(parent, x, 0.58, z, 1.04, 0.72, 0.92, m.carton);
       box(parent, x - 0.27, 1.11, z, 0.5, 0.3, 0.88, m.carton);
       box(parent, x + 0.27, 1.11, z, 0.5, 0.3, 0.88, m.carton);
@@ -776,7 +780,8 @@ export function buildWarehouseWorld({
         box(bench, 0.35, 1.2, 0.2, 0.4, 0.32, 0.08, m.screen, true);
         box(bench, -0.25, 1.05, 0, 0.45, 0.08, 0.45, m.dark);
       }
-      if (exists) box(bench, -0.25, 1.25, 0, 0.36, 0.32, 0.34, m.carton);
+      if (!drawLoad(bench, l.id, -.25, 1.09, 0, { width: .53, depth: .50, height: .65 }) && designPreview)
+        box(bench, -0.25, 1.25, 0, 0.36, 0.32, 0.34, m.carton);
       bind(bench, l.id);
     } else if (l.id.startsWith("RET-")) {
       const cage = new T.Group();
@@ -784,9 +789,10 @@ export function buildWarehouseWorld({
       root.add(cage);
       const modeledCage = placeOperation(operations, "ReturnsCage", cage);
       if (!modeledCage) box(cage, 0, .30, 0, 1.2, .55, 1, m.teal, true);
-      if (exists) box(cage, 0, modeledCage ? .41 : .72, 0, .8, .4, .7, m.carton);
+      if (!drawLoad(cage, l.id, 0, modeledCage ? .20 : .58, 0, { width: .97, depth: .72, height: .90 }) && designPreview)
+        box(cage, 0, modeledCage ? .41 : .72, 0, .8, .4, .7, m.carton);
       bind(cage, l.id);
-    } else if (exists) pallet(root, l.x, l.z);
+    } else if (exists) pallet(root, l.x, l.z, l.id);
     const marker = box(root, l.x, 0.025, l.z, 1.65, 0.03, 1.75, m.empty);
     bind(marker, l.id);
   }
@@ -821,7 +827,7 @@ export function buildWarehouseWorld({
       box(station, -0.65, 1.2, 0.0, 0.22, 0.07, 0.08, m.dark);
       box(station, 0.62, 1.04, -0.22, 0.4, 0.03, 0.25, m.dark, true);
     }
-    if (occupied.has(l.id) || designPreview)
+    if (!drawLoad(station, l.id, -.07, 1.024, -.05, { width: .63, depth: .56, height: .60 }) && designPreview)
       box(station, 0, 1.26, -0.12, 0.65, 0.48, 0.55, m.carton);
     // Independent roller conveyor returns packed units to dispatch; it is not a fake animated shipment.
     if (!placeOperation(operations, "RollerConveyor", station, 0, 0, 1.05, Math.PI / 2, [.74, 1, 1])) {
@@ -900,7 +906,7 @@ export function buildWarehouseWorld({
     bind(dock, l.id);
     const staged = dockHandling.has(l.id);
     if (staged) {
-      pallet(dock, 0, 2.1);
+      pallet(dock, 0, 2.1, l.id);
       bind(dock, l.id);
     }
     if (hasTruck) {

@@ -53,7 +53,7 @@ def light_aisle(scene, camera):
 
 
 def main():
-    source, destination, view = sys.argv[sys.argv.index("--") + 1:]
+    source, destination, view, *resources = sys.argv[sys.argv.index("--") + 1:]
     if Path(source).suffix.lower() != ".glb" or Path(destination).suffix.lower() != ".png":
         raise ValueError("Choose a GLB model and a PNG output path.")
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -105,14 +105,43 @@ def main():
     if aisle:
         light_aisle(scene, camera)
     elif exterior:
-        sky = scene.world.node_tree.nodes.new("ShaderNodeTexSky")
-        sky.sky_type = "NISHITA"
-        sky.sun_elevation = math.radians(35)
-        sky.sun_rotation = math.radians(126)
-        sky.sun_size = math.radians(1.15)
-        sky.air_density, sky.dust_density = 1.05, .63
-        scene.world.node_tree.links.new(sky.outputs["Color"], world.inputs["Color"])
-        world.inputs["Strength"].default_value = .25
+        nodes, links = scene.world.node_tree.nodes, scene.world.node_tree.links
+        if resources and Path(resources[0]).is_file():
+            sky = nodes.new("ShaderNodeTexEnvironment")
+            sky.image = bpy.data.images.load(resources[0])
+            coords = nodes.new("ShaderNodeTexCoord")
+            mapping = nodes.new("ShaderNodeMapping")
+            mapping.vector_type = "VECTOR"
+            mapping.inputs["Rotation"].default_value.z = math.pi * .31
+            links.new(coords.outputs["Generated"], mapping.inputs["Vector"])
+            links.new(mapping.outputs["Vector"], sky.inputs["Vector"])
+        else:
+            sky = nodes.new("ShaderNodeTexSky")
+            sky.sky_type = "NISHITA"
+            sky.sun_elevation, sky.sun_rotation = math.radians(35), math.radians(126)
+            sky.sun_size = math.radians(1.15)
+            sky.air_density, sky.dust_density = 1.05, .63
+        links.new(sky.outputs["Color"], world.inputs["Color"])
+        world.inputs["Strength"].default_value = .50
+        if resources and Path(resources[0]).is_file():
+            path = nodes.new("ShaderNodeLightPath")
+            strength = nodes.new("ShaderNodeMath")
+            strength.operation = "MULTIPLY_ADD"
+            strength.inputs[1].default_value = .34
+            strength.inputs[2].default_value = .50
+            links.new(path.outputs["Is Camera Ray"], strength.inputs[0])
+            links.new(strength.outputs[0], world.inputs["Strength"])
+            direction = camera.matrix_world.translation - target
+            direction.z = 0
+            direction.normalize()
+            offset = direction * 14 + Vector((-3, -1.5, 18))
+            sun_data = bpy.data.lights.new("Diffuse afternoon sun", "SUN")
+            sun_data.energy, sun_data.angle = 2.0, math.radians(3.2)
+            sun_data.color = (1, .93, .82)
+            sun_obj = bpy.data.objects.new("Diffuse afternoon sun", sun_data)
+            scene.collection.objects.link(sun_obj)
+            sun_obj.location = target + offset
+            aim(sun_obj, target)
     else:
         light(scene.collection, "Warm key", target + Vector((-extent * .38, -extent * .17, extent * .66)),
               target, extent * extent * 58, (1, .86, .72), extent * .46)
@@ -132,9 +161,9 @@ def main():
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = destination
     scene.view_settings.view_transform = "AgX"
-    if aisle:
+    if aisle or exterior:
         scene.view_settings.look = "AgX - Medium High Contrast"
-    scene.view_settings.exposure = -.3
+    scene.view_settings.exposure = -.14 if exterior else -.3
     preferences = bpy.context.preferences.addons["cycles"].preferences
     backends = ("METAL",) if sys.platform == "darwin" else ("OPTIX", "CUDA", "HIP", "ONEAPI")
     for backend in backends:

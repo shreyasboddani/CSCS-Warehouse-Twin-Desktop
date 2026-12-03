@@ -42,6 +42,25 @@ test("cartons preserve dimensions and bounds while excess or unknown stock remai
   assert.deepEqual(oversized, { cartons: [], unrepresented: 4 });
 });
 
+test("small units group into measured cartons and manual packaging survives an Item Master refresh", () => {
+  const base = { sku: "SMALL", unit: "each", name: "Small part", width: .055, depth: .08, height: .044 };
+  const shelf = storageBinSize(2);
+  const auto = packCartons([{ item: base, quantity: 18 }], shelf);
+  assert.deepEqual(auto.cartons.map((carton) => carton.units), [8, 8, 2]);
+  assert.equal(auto.unrepresented, 0);
+  assert.ok(auto.cartons[0].width * auto.cartons[0].height * auto.cartons[0].depth >=
+    8 * base.width * base.height * base.depth);
+  const oversize = { ...base, width: .81, depth: .67, height: .72 };
+  assert.deepEqual(packCartons([{ item: oversize, quantity: 1 }], shelf).cartons.map(c => c.units), [1]);
+  const packaging = { style: "crate" as const, unitsPerCarton: 4 };
+  const catalog = importItemMaster("sku,unit,name,width,depth,height,dimensionUnit\nSMALL,each,Refreshed dimensions,55,80,44,mm",
+    [{ ...base, packaging }]);
+  assert.deepEqual(catalog.items[0].packaging, packaging);
+  const manual = packCartons([{ item: catalog.items[0], quantity: 18 }], shelf);
+  assert.deepEqual(manual.cartons.map((carton) => carton.units), [4, 4, 4, 4, 2]);
+  assert.ok(manual.cartons.every((carton) => carton.style === "crate"));
+});
+
 test("the Studio example has valid dimensioned inventory and selectable empty locations", () => {
   const sample = showcaseWarehouse();
   const layout = generateLayout(sample.config);

@@ -31,6 +31,7 @@ import {
 } from "../src/domain/warehouse.js";
 import type { Warehouse, Activity } from "../src/domain/warehouse.js";
 import { importCsv, importItemMaster } from "../src/domain/csv.js";
+import { cartonProfileSchema, itemKey, itemMasterEntrySchema, unitDimensionsSchema } from "../src/domain/itemMaster.js";
 import { applyOperation, operationSchema } from "../src/domain/operations.js";
 import { runtimeConfig } from "./runtime.js";
 
@@ -611,7 +612,7 @@ export function createApplication(
           return;
         }
         const actionMatch = pathname.match(
-          /^\/api\/v1\/warehouses\/([a-zA-Z0-9-]+)\/(import|item-master|operations)$/,
+          /^\/api\/v1\/warehouses\/([a-zA-Z0-9-]+)\/(import|item-master|operations|packaging)$/,
         );
         if (actionMatch && method === "POST") {
           const warehouse = await getWarehouse(actionMatch[1], user);
@@ -620,6 +621,11 @@ export function createApplication(
               version: z.number().int().min(1),
               csv: z.string().max(1000000).optional(),
               operation: operationSchema.optional(),
+              packaging: z.object({
+                recordId: z.string().trim().min(1).max(120),
+                profile: cartonProfileSchema,
+                dimensions: unitDimensionsSchema.optional(),
+              }).optional(),
             })
             .parse(await readBody(req));
           if (body.version !== warehouse.version)
@@ -627,7 +633,23 @@ export function createApplication(
               409,
               "This warehouse changed. Reload before saving.",
             );
-          if (actionMatch[2] === "item-master") {
+          if (actionMatch[2] === "packaging") {
+            if (!body.packaging) throw new HttpError(422, "Choose a packaging style.");
+            const { recordId, profile, dimensions } = body.packaging;
+            const record = warehouse.records.find((row) => row.id === recordId);
+            if (!record?.sku || record.kind === "Truck") throw new HttpError(404, "Inventory item not found.");
+            const items = warehouse.itemMaster ?? [];
+            const key = itemKey(record.sku, record.unit);
+            const previous = items.find((item) => itemKey(item.sku, item.unit) === key);
+            if (!previous && !dimensions) throw new HttpError(422, "Provide the dimensions of one stocked unit.");
+            if (!previous && items.length >= 10000) throw new HttpError(422, "The Item Master has reached its entry limit.");
+            const entry = itemMasterEntrySchema.parse({
+              ...(previous ?? { sku: record.sku, unit: record.unit || "units", name: record.label.slice(0, 100), ...dimensions }),
+              packaging: profile.style === "auto" && profile.unitsPerCarton === undefined ? undefined : profile,
+            });
+            warehouse.itemMaster = [...items.filter((item) => itemKey(item.sku, item.unit) !== key), entry];
+            warehouse.events.push(event(user, record.id, "Packaging updated", entry.sku + " · " + entry.unit));
+          } else if (actionMatch[2] === "item-master") {
             if (!body.csv) throw new HttpError(422, "Choose an Item Master CSV file.");
             let result;
             try {

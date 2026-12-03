@@ -24,7 +24,7 @@ def surface(name, color, roughness=.55, metal=0, coat=0, glow=0):
     return mat
 
 
-blue = surface("Petrol blue automotive enamel", (.024, .105, .153), .28, .42, .6)
+blue = surface("Petrol blue automotive enamel", (.025, .135, .22), .29, .36, .63)
 aluminum = surface("Brushed trailer aluminum", (.40, .45, .49), .42, .65)
 steel = surface("Brushed worktop stainless", (.44, .49, .51), .34, .57)
 trailer = surface("Cool white trailer composite", (.72, .75, .74), .51, .14)
@@ -134,8 +134,15 @@ def truck():
     box("Cab", (0, 10.67, 1.69), (2.28, 1.45, 2.02), blue, .14)
     hood = box("Rounded sloping hood", (0, 11.58, 1.04), (1.71, 1.35, .80), blue, .23)
     hood.rotation_euler.x = -.10
-    windscreen = box("Raked windshield", (0, 11.29, 2.25), (2.05, .055, .72), glass, .028)
-    windscreen.rotation_euler.x = .33
+    seal = box("Windshield rubber seal", (0, 11.426, 2.23), (2.092, .045, .71), rubber, .044)
+    seal.rotation_euler.x = .07
+    windscreen = box("Laminated panoramic windshield", (0, 11.455, 2.233), (2.018, .028, .638), glass, .031)
+    windscreen.rotation_euler.x = .07
+    for x in (-.40, .40):
+        wiper = box("Windshield wiper", (x, 11.489, 1.969), (.54, .025, .023), rubber, .004)
+        wiper.rotation_euler.y = .09
+    for x in (-.84, -.43, 0, .43, .84):
+        box("Amber clearance lamp", (x, 11.35, 2.75), (.104, .044, .037), orange, .009)
     box("Radiator surround", (0, 12.24, 1.04), (1.18, .10, .72), aluminum, .075)
     box("Grille inset", (0, 12.301, 1.04), (1.02, .023, .58), rubber, .028)
     for i in range(9):

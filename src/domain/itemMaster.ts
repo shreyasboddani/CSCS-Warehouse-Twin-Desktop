@@ -7,14 +7,20 @@ export const platformUrlSchema = z.url({ protocol: /^https$/ }).max(2048).refine
 }, "Use an HTTPS link without sign-in credentials.");
 
 const dimension = z.number().positive().max(100);
+export const cartonStyles = { auto: "Automatic", kraft: "Kraft carton", white: "White carton", crate: "Timber crate" } as const;
+export const cartonProfileSchema = z.object({
+  style: z.enum(["auto", "kraft", "white", "crate"]),
+  unitsPerCarton: z.number().int().min(1).max(216).optional(),
+});
+export const unitDimensionsSchema = z.object({ width: dimension, depth: dimension, height: dimension });
+export type CartonStyle = keyof typeof cartonStyles;
 export const itemMasterEntrySchema = z.object({
   sku: z.string().trim().min(1).max(64),
   unit: z.string().trim().min(1).max(20),
   name: z.string().trim().min(1).max(100),
-  width: dimension,
-  depth: dimension,
-  height: dimension,
+  ...unitDimensionsSchema.shape,
   itemMasterUrl: platformUrlSchema.optional(),
+  packaging: cartonProfileSchema.optional(),
 });
 export type ItemMasterEntry = z.infer<typeof itemMasterEntrySchema>;
 

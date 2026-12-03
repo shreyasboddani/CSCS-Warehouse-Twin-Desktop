@@ -31,7 +31,7 @@ Add the following repository Actions secrets using the publisher's signing crede
 
 Warehouse surfaces use 4K concrete color and normal maps, layered cladding with a separate precast base, clipped slab joints, and an HDR warehouse environment. Studio detail adds welded-wire decking, powder-coat texture and embossed carton fibers. Set Graphics to **Performance** for large scenes. The bundled model library can be downloaded from the workspace export controls and opened in Blender. See [asset credits](public/materials/ATTRIBUTION.md).
 
-In **Overview → Complete building**, explore the paved truck court, perimeter road, staff parking, lighting and tree belt. The operations kit models docked trucks, staff, packing and inspection benches, rollers, belts, diverters, returns cages and warehouse robots. Graphics **Performance** keeps the operations equipment and uses simpler trees and building detail, smaller render targets, and fewer render passes.
+In **Overview → Complete building**, explore the paved truck court, perimeter road, staff parking, lighting and tree belt. Select **Loading yard** for a closer view of the docks and any parked trailer. The operations kit models docked trucks, staff, packing and inspection benches, rollers, belts, diverters, returns cages and warehouse robots. Graphics **Performance** keeps the operations equipment and uses simpler trees and building detail, smaller render targets, and fewer render passes.
 
 ## Import inventory and Item Master
 
@@ -41,6 +41,8 @@ In **Overview → Complete building**, explore the paved truck court, perimeter 
 4. To open the source screens from the inspector, include optional HTTPS `itemMasterUrl` and `inventoryUrl` columns in the corresponding exports. Live SCOTI synchronization requires the approved API, authentication details, and a confirmed field mapping.
 
 Cartons stay at Item Master scale in both layout types. Empty bins are selectable. An amber marker identifies stock that cannot all be represented in the shelf geometry. The location inspector always shows the saved quantities.
+
+For eaches with small Item Master dimensions, the renderer groups stock into cartons sized to fit the units. Larger items and stock already counted by case use individual packages. Use **Packaging** on the bin inspector to choose kraft, white, or a timber crate, or to set the units per carton for that SKU and stock unit. Catalog re-imports retain these local presentation settings.
 
 ## Run the web edition locally
 

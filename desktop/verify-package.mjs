@@ -13,12 +13,14 @@ for (const file of [
   "models/warehouse-details.glb", "models/warehouse-operations.glb", "desktop/warehouse-cinematic.jpg", "index.html",
   "materials/concrete-color.webp", "materials/concrete-normal.webp",
   "materials/concrete-roughness.webp", "materials/warehouse-light.hdr",
-  ...["cladding", "wall-concrete"].flatMap((name) =>
+  ...["cladding", "wall-concrete", "yard-asphalt", "yard-concrete", "yard-grass"].flatMap((name) =>
     ["color", "normal", "roughness"].map((channel) => `materials/${name}-${channel}.webp`)),
 ]) {
   assert.deepEqual(extractFile(archive, join("dist", file)), readFileSync(join("dist", file)),
     `Bundled ${file} does not match the build.`);
 }
+assert.deepEqual(readFileSync(join(resources, "app.asar.unpacked", "dist", "materials", "daylight-sky.hdr")),
+  readFileSync(join("dist", "materials", "daylight-sky.hdr")));
 for (const file of ["desktop/main.cjs", "desktop/preload.cjs", "desktop/render.cjs", "desktop/updates.cjs", "dist-desktop/server.mjs"]) {
   assert.ok(extractFile(archive, join(...file.split("/"))).length, `Missing ${file}.`);
 }

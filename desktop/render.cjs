@@ -79,11 +79,13 @@ async function renderWarehouse(window, viewportModel) {
     const script = app.isPackaged
       ? join(process.resourcesPath, "render-warehouse.py")
       : join(app.getAppPath(), "desktop", "render-warehouse.py");
+    const sky = join(app.isPackaged ? app.getAppPath() + ".unpacked" : app.getAppPath(),
+      "dist", "materials", "daylight-sky.hdr");
     window.setTitle("CSCS Warehouse Twin · Rendering in Blender");
     await new Promise((resolve, reject) => {
       const child = spawn(application, [
         "--background", "--factory-startup", "--python-exit-code", "1", "--python", script, "--",
-        source, output, view,
+        source, output, view, sky,
       ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       const cancel = () => child.kill();
       window.once("closed", cancel);
