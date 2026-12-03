@@ -19,7 +19,7 @@ for (const file of [
   assert.deepEqual(extractFile(archive, join("dist", file)), readFileSync(join("dist", file)),
     `Bundled ${file} does not match the build.`);
 }
-for (const file of ["desktop/main.cjs", "desktop/updates.cjs", "dist-desktop/server.mjs"]) {
+for (const file of ["desktop/main.cjs", "desktop/preload.cjs", "desktop/render.cjs", "desktop/updates.cjs", "dist-desktop/server.mjs"]) {
   assert.ok(extractFile(archive, join(...file.split("/"))).length, `Missing ${file}.`);
 }
 assert.deepEqual(readFileSync(join(resources, "render-warehouse.py")), readFileSync("desktop/render-warehouse.py"));

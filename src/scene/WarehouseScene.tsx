@@ -10,6 +10,13 @@ import type { ItemMasterEntry } from "../domain/itemMaster";
 import type { WarehouseConfig, OperationalRecord } from "../domain/warehouse";
 import type { AutomationState } from "../domain/automation";
 export type { ViewMode } from "./createWarehouseScene";
+declare global {
+  interface Window {
+    warehouseDesktop?: {
+      renderView: (model: ArrayBuffer) => Promise<"saved" | "canceled">;
+    };
+  }
+}
 const emptyRecords: OperationalRecord[] = [];
 type Props = {
   automation?: AutomationState;
@@ -48,6 +55,8 @@ export default function WarehouseScene({
   const callbacks = useRef({ onSelect, onModelReady, onModeChange });
   const [failed, setFailed] = useState(false),
     [hover, setHover] = useState("");
+  const [rendering, setRendering] = useState(false);
+  const [renderMessage, setRenderMessage] = useState("");
   const [models, setModels] = useState<WarehouseModels | null>();
   useEffect(() => {
     let mounted = true;
@@ -116,6 +125,22 @@ export default function WarehouseScene({
   useEffect(() => {
     controller.current?.setExterior(exterior);
   }, [exterior, config, records, itemMaster, models, attempt, quality]);
+  async function renderCurrentView() {
+    const scene = controller.current;
+    const desktop = window.warehouseDesktop;
+    if (!scene || !desktop || rendering) return;
+    setRendering(true);
+    setRenderMessage("");
+    try {
+      const model = await scene.exportModel("viewport");
+      const result = await desktop.renderView(await model.arrayBuffer());
+      if (result === "saved") setRenderMessage("Ray-traced PNG saved.");
+    } catch (error) {
+      setRenderMessage(error instanceof Error ? error.message : "Could not render this view.");
+    } finally {
+      setRendering(false);
+    }
+  }
   return (
     <div className="scene-wrapper">
       <div
@@ -142,14 +167,26 @@ export default function WarehouseScene({
       )}
       {!compact && !failed && (
         <>
-          <label className="scene-quality-control">
-            Graphics
-            <select value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)}>
-              <option value="auto">Automatic</option>
-              <option value="studio">Studio detail</option>
-              <option value="efficient">Performance</option>
-            </select>
-          </label>
+          <div className="scene-quality-control">
+            <label>
+              Graphics
+              <select value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)}>
+                <option value="auto">Automatic</option>
+                <option value="studio">Studio detail</option>
+                <option value="efficient">Performance</option>
+              </select>
+            </label>
+            {window.warehouseDesktop && !designPreview && (
+              <>
+                <button type="button" disabled={rendering || models === undefined}
+                  title="Save this camera view as a ray-traced PNG with Blender Cycles"
+                  onClick={() => void renderCurrentView()}>
+                  {rendering ? "Preparing render…" : "Ray-trace this view"}
+                </button>
+                {renderMessage && <span role="status">{renderMessage}</span>}
+              </>
+            )}
+          </div>
           {inspected && (
             <div className="scene-equipment-card">
               <button

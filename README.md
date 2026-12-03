@@ -7,7 +7,8 @@ Warehouse layout and operations workspace with an interactive Three.js facility 
 - **Mac (Apple silicon)** — Open the DMG and drag Warehouse Twin into Applications. Preview builds are ad-hoc signed and have not been notarized.
 - **Windows (x64)** — Run the installer. It includes the runtime and requires no hosting account or Node.js installation. Preview installers are unsigned.
 - Create a local workspace or open the labeled example. Desktop accounts and records are separate from any hosted account. Use **Workspace → Show Local Data Folder** to locate your local SQLite database.
-- For development, use Node.js 24 and run `npm ci` followed by `npm run desktop`. Build preview packages with `npm run package:mac` or `npm run package:win`. Use **Export 3D model for Blender (.glb)** and then **Workspace → Render a GLB in Blender** to create a ray-traced PNG from that export. This render command uses your local Blender installation (4.5 or later).
+- For development, use Node.js 24 and run `npm ci` followed by `npm run desktop`. Build preview packages with `npm run package:mac` or `npm run package:win`.
+- In the viewport, choose **Ray-trace this view** to save the current camera as a PNG using Blender Cycles. Install Blender 4.5 or later on that computer. Select **Aisle view** for the overhead lights, soft shelf shadows and practical aisle lighting. To render a previously exported model, use **Workspace → Render a GLB in Blender**.
 
 ## Desktop updates
 

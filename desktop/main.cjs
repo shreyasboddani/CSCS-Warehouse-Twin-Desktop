@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, Menu, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } = require("electron");
 const { randomBytes } = require("node:crypto");
 const { join } = require("node:path");
 const { renderWarehouse } = require("./render.cjs");
@@ -51,6 +51,7 @@ async function openWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      preload: join(__dirname, "preload.cjs"),
       spellcheck: false,
     },
   });
@@ -84,6 +85,14 @@ else {
     window.focus();
   });
   app.whenReady().then(async () => {
+    ipcMain.handle("warehouse:render-view", (event, model) => {
+      const sender = event.senderFrame;
+      if (!window || event.sender !== window.webContents || sender?.parent ||
+          !sender?.url.startsWith(origin + "/")) {
+        throw new Error("Render requests must come from the warehouse window.");
+      }
+      return renderWarehouse(window, model);
+    });
     const updates = createUpdates(() => window);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),

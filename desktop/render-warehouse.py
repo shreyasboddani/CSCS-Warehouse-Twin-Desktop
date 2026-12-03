@@ -11,13 +11,45 @@ def aim(obj, target):
     obj.rotation_euler = (target - obj.location).to_track_quat("-Z", "Y").to_euler()
 
 
-def light(collection, name, position, target, energy, color, size):
+def light(collection, name, position, target, energy, color, size, length=None):
     data = bpy.data.lights.new(name, "AREA")
     data.energy, data.color, data.size = energy, color, size
+    if length:
+        data.shape, data.size_y = "RECTANGLE", length
     obj = bpy.data.objects.new(name, data)
     collection.objects.link(obj)
     obj.location = position
     aim(obj, target)
+    return obj
+
+
+def light_aisle(scene, camera):
+    collection = scene.collection
+    view_origin = camera.matrix_world.translation
+    forward = camera.matrix_world.to_quaternion() @ Vector((0, 0, -1))
+    forward.z = 0
+    forward.normalize()
+    if not forward.length:
+        forward.y = 1
+    side = Vector((forward.y, -forward.x, 0))
+
+    fixtures = [obj for obj in scene.objects if obj.name.startswith("HighBayLight")]
+    fixtures.sort(key=lambda fixture: (fixture.matrix_world.translation - view_origin).length_squared)
+    last_fixture = 0
+    for fixture in fixtures[:64]:
+        location = fixture.matrix_world.translation - Vector((0, 0, .095))
+        emitter = light(collection, "Suspended LED high bay", location, location - Vector((0, 0, 1)),
+                        410, (.83, .91, 1), .23, 1.69)
+        emitter.rotation_euler.z = fixture.matrix_world.to_euler().z
+        relative = location - view_origin
+        if abs(relative.dot(side)) < 2.0 and 0 < relative.z < 5:
+            last_fixture = max(last_fixture, relative.dot(forward))
+
+    light(collection, "Warm dock spill", view_origin - forward * 2 + side * .5 + Vector((0, 0, 2.2)),
+          view_origin + forward * 6, 520, (1, .82, .64), 3.2, 2.2)
+    far_bay = view_origin + forward * max(3, last_fixture)
+    light(collection, "Cool cross aisle light", far_bay + Vector((0, 0, 2.3)),
+          far_bay + forward * 4, 470, (.79, .89, 1), 2.1, 3.1)
 
 
 def main():
@@ -45,36 +77,50 @@ def main():
                 for child in group.children_recursive:
                     child.hide_render = True
 
-    camera_data = bpy.data.cameras.new("Warehouse overview")
-    camera = bpy.data.objects.new("Warehouse overview", camera_data)
-    scene.collection.objects.link(camera)
-    camera.location = target + Vector((extent * .78, -extent * .87, extent * (.77 if view == "interior" else .61)))
-    camera_data.lens, camera_data.clip_end = 47, extent * 10
-    aim(camera, target)
+    if view == "viewport":
+        camera = bpy.data.objects.get("Warehouse viewport camera")
+        if not camera or camera.type != "CAMERA":
+            raise ValueError("The model does not contain a warehouse viewport camera.")
+        aspect = max(.5, min(3.5, float(camera.get("aspect", 16 / 9))))
+        aisle = bool(camera.get("interior", False))
+    else:
+        camera_data = bpy.data.cameras.new("Warehouse overview")
+        camera = bpy.data.objects.new("Warehouse overview", camera_data)
+        scene.collection.objects.link(camera)
+        camera.location = target + Vector((extent * .78, -extent * .87, extent * (.77 if view == "interior" else .61)))
+        camera_data.lens, camera_data.clip_end = 47, extent * 10
+        aim(camera, target)
+        aspect, aisle = 16 / 9, False
     scene.camera = camera
 
     scene.world = bpy.data.worlds.new("Studio ambient")
     scene.world.use_nodes = True
     world = scene.world.node_tree.nodes.get("Background")
     world.inputs["Color"].default_value = (.34, .46, .64, 1)
-    world.inputs["Strength"].default_value = .42
-    light(scene.collection, "Warm key", target + Vector((-extent * .38, -extent * .17, extent * .66)),
-          target, extent * extent * 58, (1, .86, .72), extent * .46)
-    light(scene.collection, "Cool fill", target + Vector((extent * .48, extent * .18, extent * .42)),
-          target, extent * extent * 25, (.73, .84, 1), extent * .61)
-    light(scene.collection, "Roof bounce", target + Vector((-extent * .2, extent * .56, extent * .5)),
-          target, extent * extent * 21, (.95, .98, 1), extent * .40)
+    world.inputs["Strength"].default_value = .21 if aisle else .42
+    if aisle:
+        light_aisle(scene, camera)
+    else:
+        light(scene.collection, "Warm key", target + Vector((-extent * .38, -extent * .17, extent * .66)),
+              target, extent * extent * 58, (1, .86, .72), extent * .46)
+        light(scene.collection, "Cool fill", target + Vector((extent * .48, extent * .18, extent * .42)),
+              target, extent * extent * 25, (.73, .84, 1), extent * .61)
+        light(scene.collection, "Roof bounce", target + Vector((-extent * .2, extent * .56, extent * .5)),
+              target, extent * extent * 21, (.95, .98, 1), extent * .40)
 
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 64
+    scene.cycles.samples = 96 if view == "viewport" else 64
+    scene.cycles.max_bounces = 8
     scene.cycles.use_denoising = True
     scene.cycles.adaptive_threshold = .03
-    scene.render.resolution_x = 1920
-    scene.render.resolution_y = 1080
+    scene.render.resolution_x = 2560 if view == "viewport" else 1920
+    scene.render.resolution_y = round(scene.render.resolution_x / aspect)
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = destination
     scene.view_settings.view_transform = "AgX"
+    if aisle:
+        scene.view_settings.look = "AgX - Medium High Contrast"
     scene.view_settings.exposure = -.3
     preferences = bpy.context.preferences.addons["cycles"].preferences
     backends = ("METAL",) if sys.platform == "darwin" else ("OPTIX", "CUDA", "HIP", "ONEAPI")

@@ -110,7 +110,17 @@
   min-height: 34px;
 }
 .desktop-client .viewport .segmented button.active { background: #fffffff2; color: #12584f; box-shadow: 0 2px 8px #1c536421; }
-.desktop-client .viewport .scene-quality-control { top: 70px; }
+.desktop-client .viewport .scene-quality-control { top: 70px; align-items: stretch; flex-direction: column; max-width: 216px; }
+.desktop-client .viewport .scene-quality-control label {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: inherit;
+}
+.desktop-client .viewport .scene-quality-control select { min-height: 0; padding: 4px; }
+.desktop-client .viewport .scene-quality-control button {
+  padding: 6px 9px; border: 1px solid #acc7c1; border-radius: 8px; background: #f8fffc;
+  color: #10554a; font: inherit; font-weight: 650; cursor: pointer;
+}
+.desktop-client .viewport .scene-quality-control button:disabled { opacity: .65; cursor: wait; }
+.desktop-client .viewport .scene-quality-control [role="status"] { overflow-wrap: anywhere; }
 .desktop-client .viewport .shell-toggle { top: 70px; }
 .desktop-client .viewport .view-tool,
 .desktop-client .viewport-tools .pill { font-size: 10px; }
