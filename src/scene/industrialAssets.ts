@@ -144,8 +144,9 @@ export function industrialAssets(resources: Resources, shadows: boolean, modeled
   return { truck, forklift, robot };
 }
 
-/** Albedo + height/roughness detail at a consistent scale in each renderer. */
-export function industrialSurfaces(resources: Resources, repeats: [number, number]) {
+let bakedSurfaces: ReturnType<typeof makeSurfaces> | undefined;
+
+function makeSurfaces() {
   let seed = 82761;
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   function map(draw: (ctx: CanvasRenderingContext2D) => void, color = true) {
@@ -154,7 +155,7 @@ export function industrialSurfaces(resources: Resources, repeats: [number, numbe
     const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = color ? T.SRGBColorSpace : T.NoColorSpace;
     texture.wrapS = texture.wrapT = T.RepeatWrapping; texture.anisotropy = 8;
-    resources.textures.add(texture); return texture;
+    return texture;
   }
   const concrete = map((ctx) => {
     ctx.fillStyle = "#d6d9d8"; ctx.fillRect(0, 0, 512, 512);
@@ -172,7 +173,6 @@ export function industrialSurfaces(resources: Resources, repeats: [number, numbe
     }
     ctx.strokeStyle = "#333333"; ctx.lineWidth = 1; ctx.strokeRect(0, 0, 512, 512);
   }, false);
-  [concrete, concreteDetail].forEach((t) => t.repeat.set(...repeats));
   const wood = map((ctx) => {
     ctx.fillStyle = "#bba17a"; ctx.fillRect(0, 0, 512, 512);
     for (let i = 0; i < 850; i++) {
@@ -188,13 +188,18 @@ export function industrialSurfaces(resources: Resources, repeats: [number, numbe
       ctx.fillRect(0, y, 512, 1);
     }
   }, false);
-  const asphalt = map((ctx) => {
-    ctx.fillStyle = "#515c65"; ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 20000; i++) {
-      ctx.fillStyle = random() > 0.5 ? "#252e3b45" : "#aeb7bb40";
-      ctx.fillRect(random() * 512, random() * 512, 1.5, 1.5);
-    }
-  });
-  asphalt.repeat.set(...repeats);
-  return { concrete, concreteDetail, wood, metal, asphalt };
+  return { concrete, concreteDetail, wood, metal };
+}
+
+/** Keep the image pixels shared while independent layouts choose their UV scale. */
+export function industrialSurfaces(resources: Resources, repeats: [number, number]) {
+  const sources = bakedSurfaces ??= makeSurfaces();
+  const concrete = sources.concrete.clone();
+  const concreteDetail = sources.concreteDetail.clone();
+  const wood = sources.wood.clone();
+  const metal = sources.metal.clone();
+  concrete.repeat.set(...repeats);
+  concreteDetail.repeat.set(...repeats);
+  for (const texture of [concrete, concreteDetail, wood, metal]) resources.textures.add(texture);
+  return { concrete, concreteDetail, wood, metal };
 }

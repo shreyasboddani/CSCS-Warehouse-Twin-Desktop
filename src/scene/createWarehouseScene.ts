@@ -43,9 +43,13 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     if (!compact) activeUntil = performance.now() + 1800;
     schedule();
   }
-  const largeLayout = quality === "auto" && layoutCapacity(c) >= 16000;
+  const largeLayout = layoutCapacity(c) >= 16000 ||
+    (c.design ? c.design.floors.reduce((sum, floor) => sum + floor.modules.length, 0) >= 160 : c.aisles >= 75);
+  const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const limitedMemory = deviceMemory !== undefined && deviceMemory <= 4;
+  const efficientAssets = compact || quality === "efficient" || (quality === "auto" && (largeLayout || limitedMemory));
   const world = buildWarehouseWorld({
-    ...options, models: compact || quality === "efficient" || largeLayout ? undefined : options.models,
+    ...options, models: compact ? undefined : options.models, efficientAssets,
   }),
     scene = new T.Scene();
   scene.add(world.root);
@@ -67,7 +71,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     world.dispose();
     throw error;
   }
-  const efficient = quality === "efficient" || largeLayout || (quality === "auto" && world.layout.racks.length >= 160);
+  const efficient = efficientAssets;
   const maximumDetail = quality === "studio";
   const studio = maximumDetail || (!efficient && !!options.models && !!window.warehouseDesktop);
   renderer.setPixelRatio(Math.min(devicePixelRatio, compact || efficient ? 1 : maximumDetail ? 2 : 1.4));
@@ -148,6 +152,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       })
     : [];
   const size = Math.max(c.width, c.depth, world.wallHeight),
+    siteSize = size + 2 * (Math.max(c.yardDepth ?? 12, 14) + 14),
     camera = new T.PerspectiveCamera(42, 1, 0.1, Math.max(600, size * 10));
   camera.position.set(size * 0.77, size * 0.68, size * 0.78);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -156,7 +161,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   controls.dampingFactor = 0.075;
   controls.maxPolarAngle = Math.PI * 0.485;
   controls.minDistance = 2;
-  controls.maxDistance = size * 2.3;
+  controls.maxDistance = siteSize * 2.3;
   controls.enabled = !compact;
   controls.addEventListener("change", wake);
   const composer = compact || efficient ? null : new EffectComposer(renderer);
@@ -175,16 +180,21 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   const locations = new Map(world.layout.locations.map((l) => [l.id, l]));
   const modules = new Map(c.design?.floors.flatMap((f) => f.modules.map((m) => [m.id, m] as const)));
   const racks = new Map(world.layout.racks.map((r) => [`${r.floorId || ""}:${r.aisle}:${r.side}`, r]));
+  const yard = world.root.getObjectByName("Warehouse grounds");
+  const scenery = new Set<T.Object3D>();
+  yard?.traverse((object) => { scenery.add(object); });
   const pickMeshes: T.Mesh[] = [];
   world.root.traverse((object) => {
-    if (object instanceof T.Mesh && object !== world.highlight) pickMeshes.push(object);
+    if (object instanceof T.Mesh && object !== world.highlight && !scenery.has(object)) pickMeshes.push(object);
   });
+  const pickMatrix = new T.Matrix4(), localPickRay = new T.Ray();
   const hits: T.Intersection[] = [];
   const ray = new T.Raycaster(),
     pointer = new T.Vector2(),
     keys = new Set<string>();
   let hasDrawn = false, insideAisle = false, exporting = false;
   let mode: ViewMode = "orbit",
+    focusId: string | undefined,
     walkElevation = 0,
     navigationConfig = c,
     exterior = false,
@@ -256,6 +266,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     wake();
     const previous = mode;
     mode = nextMode;
+    focusId = id;
     if (highBay) highBay.visible = false;
     aisleLights.forEach((light) => { light.visible = false; });
     controls.enabled = mode !== "walk" && !compact;
@@ -363,7 +374,9 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
           );
     const entryRack = insideAisle ? world.layout.racks.find((rack) =>
       rack.side === "L" && (!floorId || rack.floorId === floorId)) : undefined;
-    if (entryRack) {
+    if (id === "site-view") {
+      to.set(siteSize * .58, siteSize * .54, siteSize * .65);
+    } else if (entryRack) {
       const angle = (-(entryRack.rotation || 0) * Math.PI) / 180;
       const aisle = entryRack.moduleId ? modules.get(entryRack.moduleId) : undefined;
       const across = (aisle?.aisleWidth ?? c.aisleWidth) / 2 + 0.6;
@@ -433,7 +446,12 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       if (materials.every((material) => material.transparent && material.opacity < 0.3)) continue;
       let object: T.Object3D | null = mesh;
       while (object?.visible) object = object.parent;
-      if (!object) mesh.raycast(ray, hits);
+      if (object) continue;
+      if (mesh instanceof T.InstancedMesh && mesh.boundingBox) {
+        localPickRay.copy(ray.ray).applyMatrix4(pickMatrix.copy(mesh.matrixWorld).invert());
+        if (!localPickRay.intersectsBox(mesh.boundingBox)) continue;
+      }
+      mesh.raycast(ray, hits);
     }
     const hit = hits.reduce<T.Intersection | undefined>(
       (nearest, current) => !nearest || current.distance < nearest.distance ? current : nearest, undefined,
@@ -588,7 +606,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     if (!w || !h) return;
     renderer.setSize(w, h);
     composer?.setSize(w, h);
-    ao?.setSize(studio ? w : Math.ceil(w * 0.5), studio ? h : Math.ceil(h * 0.5));
+    ao?.setSize(maximumDetail ? w : Math.ceil(w * 0.5), maximumDetail ? h : Math.ceil(h * 0.5));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     needsDraw = true;
@@ -609,7 +627,10 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
   document.addEventListener("visibilitychange", onVisibility);
   resize();
   const drawnPosition = new T.Vector3(Infinity, Infinity, Infinity), drawnRotation = new T.Quaternion();
-  let elapsed = 0;
+  const animated = world.operators.length > 0 ||
+    (options.designPreview && c.design?.floors.some((floor) =>
+      floor.modules.some((module) => module.route.length > 1 && module.task !== "idle")));
+  let elapsed = 0, lastDraw = 0;
   function animate(now: number) {
     frame = 0;
     if (!visible || document.hidden) {
@@ -699,16 +720,20 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
       }
       controls.update();
     }
-    const playing = !reduced && now < activeUntil;
+    const playing = !!animated && !reduced && now < activeUntil;
     if (playing) world.animate(elapsed);
     if (playing)
       world.operators.forEach(({ arm, phase }) => {
         arm.rotation.x = Math.sin(elapsed * 1.3 + phase) * 0.04;
       });
     const changed = !camera.position.equals(drawnPosition) || !camera.quaternion.equals(drawnRotation);
-    if (!document.hidden && (needsDraw || changed || playing || walkPath.length || flight)) {
-      draw(); needsDraw = false;
-      drawnPosition.copy(camera.position); drawnRotation.copy(camera.quaternion);
+    if (needsDraw || changed || playing || walkPath.length || flight) {
+      if (efficient && now - lastDraw < 30) schedule();
+      else {
+        draw(); needsDraw = false;
+        lastDraw = now;
+        drawnPosition.copy(camera.position); drawnRotation.copy(camera.quaternion);
+      }
     }
     if (playing || walkPath.length || flight || (mode === "walk" && keys.size)) schedule();
     if (!frame) last = 0;
@@ -723,9 +748,12 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
     },
     setKey,
     setExterior: (value: boolean) => {
+      if (exterior === value) return;
       wake();
       exterior = value;
-      updateShell();
+      if (mode === "orbit" && (!focusId || focusId === "site-view")) {
+        focus(value ? "site-view" : undefined, mode, activeFloorId);
+      } else updateShell();
     },
     exportModel: async (view?: "viewport") => {
       const shot = view === "viewport" ? camera.clone() : null;
@@ -734,6 +762,7 @@ export function createWarehouseScene(host: HTMLElement, options: Options) {
         shot.userData = {
           aspect: camera.aspect,
           interior: insideAisle || mode === "walk",
+          exterior: exterior && !insideAisle && mode !== "walk",
         };
       }
       const { GLTFExporter } =

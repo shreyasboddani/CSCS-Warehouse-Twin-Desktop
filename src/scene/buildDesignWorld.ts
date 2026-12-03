@@ -1,5 +1,6 @@
 import { buildingFinishes } from "./buildingFinishes";
-import { addRackModels, applyStudioConcrete, hangAisleFixtures, renderModels } from "./warehouseModels";
+import { addRackModels, applyStudioConcrete, hangAisleFixtures, placeOperation, renderModels } from "./warehouseModels";
+import { addYard } from "./yardEnvironment";
 import type { WarehouseModels } from "./warehouseModels";
 import { addStorageStock, indexSceneStock } from "./storageStock";
 import type { ItemMasterEntry } from "../domain/itemMaster";
@@ -30,6 +31,7 @@ export function buildDesignWorld({
   models,
   designPreview,
   compact,
+  efficientAssets = compact,
 }: {
   config: WarehouseConfig;
   records: OperationalRecord[];
@@ -37,6 +39,7 @@ export function buildDesignWorld({
   models?: WarehouseModels;
   designPreview: boolean;
   compact: boolean;
+  efficientAssets?: boolean;
 }) {
   const design = c.design!,
     layout = generateLayout(c),
@@ -100,8 +103,9 @@ export function buildDesignWorld({
   }
   materials.add(floorMat);
   const resources = { geometries, materials, textures };
-  const architecture = buildingFinishes(resources, models?.shell);
-  const modeled = models && renderModels(models, resources, c.rackFinish);
+  const architecture = buildingFinishes(resources, efficientAssets ? undefined : models?.shell);
+  const modeled = models && renderModels(models, resources, c.rackFinish, efficientAssets);
+  const operations = modeled?.operations;
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
   const finishes = industrialSurfaces(resources, [1 / 6, 1 / 6]);
   floorMat.map = finishes.concrete;
@@ -109,7 +113,7 @@ export function buildDesignWorld({
   floorMat.roughnessMap = finishes.concreteDetail;
   floorMat.bumpScale = 0.012;
   floorMat.color.set(c.floorFinish === "slate" ? "#929caa" : "#ffffff");
-  if (models?.concrete) applyStudioConcrete(floorMat, models.concrete, resources, [1 / 2.1, 1 / 2.1], c.floorFinish);
+  if (!efficientAssets && models?.concrete) applyStudioConcrete(floorMat, models.concrete, resources, [1 / 2.1, 1 / 2.1], c.floorFinish);
   pallet.map = finishes.wood;
   pallet.color.set("#ffffff");
   steel.roughnessMap = finishes.metal;
@@ -219,18 +223,13 @@ export function buildDesignWorld({
   };
   const ground = slab(root, 0, 0, 0.25, floorMat);
   ground.name = "Warehouse floor";
-  const platform = box(
-    root,
-    0,
-    -0.65,
-    0,
-    c.width + 30,
-    0.15,
-    c.depth + 30,
-    white,
-  );
-  platform.castShadow = false;
-  box(root, 0, -0.52, 0, c.width + 26, 0.08, c.depth + 26, material("#6c8295"));
+  const yard = addYard(root, resources, {
+    width: c.width, depth: c.depth, yard: c.yardDepth ?? 12, elevation: -.50, simple: efficientAssets,
+    tree: operations?.get("YardTree"), simpleTree: operations?.get("YardTreeSimple"),
+  });
+  instanceStatic(yard);
+  const dockedTrucks = new Set(records.filter((record) =>
+    record.kind === "Truck" && ["At dock", "On hold"].includes(record.status)).map((record) => record.locationId));
   const label = (
     parent: T.Object3D,
     text: string,
@@ -525,43 +524,43 @@ export function buildDesignWorld({
           0.8,
           steel,
         );
-        const truck = records.find(
-          (r) =>
-            r.locationId === loc?.id &&
-            r.kind === "Truck" &&
-            ["At dock", "On hold"].includes(r.status),
-        );
-        if (truck || designPreview) {
+        if ((loc && dockedTrucks.has(loc.id)) || designPreview) {
           const truckGroup = new T.Group();
           truckGroup.position.set(0, -0.5, -m.depth / 2);
           g.add(truckGroup);
           truckGroup.userData.locationId = loc?.id;
-          assets.truck(truckGroup);
+          if (!placeOperation(operations, "DockTruck", truckGroup)) assets.truck(truckGroup);
         }
       } else if (
         m.kind === "belt" ||
         m.kind === "roller" ||
         m.kind === "sorter"
       ) {
-        box(g, 0, m.height - 0.1, 0, m.width, 0.2, m.depth, dark);
-        for (const x of [-m.width / 2, m.width / 2])
-          box(g, x, m.height, 0, 0.08, 0.16, m.depth, steel);
-        for (let z = -m.depth / 2 + 0.2; z < m.depth / 2; z += 0.3)
-          box(
-            g,
-            0,
-            m.height + 0.015,
-            z,
-            m.width - 0.15,
-            0.035,
-            m.kind === "roller" ? 0.08 : 0.015,
-            m.kind === "roller" ? steel : color,
-          );
-        for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
-          for (const z of [-m.depth / 2 + 0.3, m.depth / 2 - 0.3])
-            box(g, x, m.height / 2, z, 0.09, m.height, 0.09, steel);
-        if (m.task !== "idle")
-          box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
+        const surface = m.kind === "belt" ? "ParcelBelt" : m.kind === "sorter" ? "SortConveyor" : "RollerConveyor";
+        if (placeOperation(operations, surface, g, 0, 0, 0, 0,
+          [m.width / .82, m.height / .764, m.depth / 1.68])) {
+          if (m.task !== "idle") box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
+        } else {
+          box(g, 0, m.height - 0.1, 0, m.width, 0.2, m.depth, dark);
+          for (const x of [-m.width / 2, m.width / 2])
+            box(g, x, m.height, 0, 0.08, 0.16, m.depth, steel);
+          for (let z = -m.depth / 2 + 0.2; z < m.depth / 2; z += 0.3)
+            box(
+              g,
+              0,
+              m.height + 0.015,
+              z,
+              m.width - 0.15,
+              0.035,
+              m.kind === "roller" ? 0.08 : 0.015,
+              m.kind === "roller" ? steel : color,
+            );
+          for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
+            for (const z of [-m.depth / 2 + 0.3, m.depth / 2 - 0.3])
+              box(g, x, m.height / 2, z, 0.09, m.height, 0.09, steel);
+          if (m.task !== "idle")
+            box(g, 0, m.height + 0.2, 0, 0.6, 0.4, 0.6, cardboard);
+        }
       } else if (m.kind === "office") {
         for (const x of [-m.width / 2, m.width / 2])
           box(g, x, m.height / 2, 0, 0.12, m.height, m.depth, white);
@@ -604,18 +603,33 @@ export function buildDesignWorld({
             box(g, m.width / 2 + 0.015, y, z, 0.03, 0.65, 0.75, cardboard);
         label(g, "AS/RS", 0, m.height + 0.03, 0, 4);
       } else if (m.kind === "robot-arm") {
-        box(g, 0, 0.3, 0, 1, 0.6, 1, dark);
-        box(g, 0, 1, 0, 0.3, 1, 0.3, color);
-        const arm = box(g, 0.4, 1.65, 0, 1, 0.25, 0.25, color);
-        box(g, 0.9, 1.35, 0, 0.18, 0.6, 0.18, steel);
-        operators.push({ arm, phase: m.number });
+        const pedestal = new T.Group();
+        const linkage = new T.Group();
+        linkage.userData.animated = true;
+        linkage.position.y = .58;
+        if (placeOperation(operations, "RobotArmBase", pedestal) &&
+            placeOperation(operations, "RobotArmLinkage", linkage, 0, -.58)) {
+          pedestal.add(linkage);
+          pedestal.scale.set(m.width / 1.6, m.height / 1.8, m.depth / 1.6);
+          g.add(pedestal);
+          operators.push({ arm: linkage, phase: m.number });
+        } else {
+          box(g, 0, 0.3, 0, 1, 0.6, 1, dark);
+          box(g, 0, 1, 0, 0.3, 1, 0.3, color);
+          const arm = box(g, 0.4, 1.65, 0, 1, 0.25, 0.25, color);
+          box(g, 0.9, 1.35, 0, 0.18, 0.6, 0.18, steel);
+          operators.push({ arm, phase: m.number });
+        }
         for (const x of [-m.width / 2, m.width / 2])
           box(g, x, 0.5, 0, 0.04, 1, m.depth, beam);
       } else if (
         mobileRobots.includes(m.kind as (typeof mobileRobots)[number])
       ) {
         g.userData.animated = true;
-        assets.robot(g, m.width, m.height, m.depth);
+        if (!placeOperation(operations, m.kind === "tugger" ? "PalletTug" : "MobileRobot", g, 0, 0, 0, 0,
+          [m.width / .99, m.height / (m.kind === "tugger" ? .53 : .32), m.depth / 1.27])) {
+          assets.robot(g, m.width, m.height, m.depth);
+        }
         mobile.push({ object: g, module: m, floorIndex: fi });
         if (m.route.length > 1) {
           const geo = new T.BufferGeometry().setFromPoints(
@@ -627,19 +641,25 @@ export function buildDesignWorld({
           group.add(new T.Line(geo, mat));
         }
       } else if (["packing", "quality", "machine"].includes(m.kind)) {
-        box(g, 0, m.height, 0, m.width, 0.15, m.depth, steel);
-        for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
-          for (const z of [-m.depth / 2 + 0.15, m.depth / 2 - 0.15])
-            box(g, x, m.height / 2, z, 0.1, m.height, 0.1, dark);
-        box(g, m.width * 0.25, m.height + 0.13, -m.depth * 0.18, 0.08, 0.26, 0.08, steel);
-        box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18, 0.55, 0.34, 0.055, dark);
-        box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18 + 0.032, 0.48, 0.27, 0.012, glass);
-        box(g, m.width * 0.25, m.height + 0.02, m.depth * 0.04, 0.42, 0.035, 0.15, dark);
-        box(g, -m.width * 0.32, m.height + 0.14, -m.depth * 0.25, 0.35, 0.28, 0.27, white);
-        box(g, -m.width * 0.32, m.height + 0.2, -m.depth * 0.25 + 0.14, 0.27, 0.035, 0.01, dark);
-        box(g, -m.width * 0.25, m.height + 0.15, 0, 0.5, 0.3, 0.5, cardboard);
+        const bench = m.kind === "packing" ? "PackingBench" : m.kind === "quality" ? "QualityBench" : "ScanBench";
+        if (!placeOperation(operations, bench, g, 0, 0, 0, Math.PI,
+          [m.width / 2.10, m.height / 1.02, m.depth / .95])) {
+          box(g, 0, m.height, 0, m.width, 0.15, m.depth, steel);
+          for (const x of [-m.width / 2 + 0.15, m.width / 2 - 0.15])
+            for (const z of [-m.depth / 2 + 0.15, m.depth / 2 - 0.15])
+              box(g, x, m.height / 2, z, 0.1, m.height, 0.1, dark);
+          box(g, m.width * 0.25, m.height + 0.13, -m.depth * 0.18, 0.08, 0.26, 0.08, steel);
+          box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18, 0.55, 0.34, 0.055, dark);
+          box(g, m.width * 0.25, m.height + 0.43, -m.depth * 0.18 + 0.032, 0.48, 0.27, 0.012, glass);
+          box(g, m.width * 0.25, m.height + 0.02, m.depth * 0.04, 0.42, 0.035, 0.15, dark);
+          box(g, -m.width * 0.32, m.height + 0.14, -m.depth * 0.25, 0.35, 0.28, 0.27, white);
+          box(g, -m.width * 0.32, m.height + 0.2, -m.depth * 0.25 + 0.14, 0.27, 0.035, 0.01, dark);
+        }
+        if (designPreview || (loc && stock.has(loc.id)))
+          box(g, -m.width * 0.25, m.height + 0.15, 0, 0.5, 0.3, 0.5, cardboard);
 
-        if (!compact && ["packing", "quality"].includes(m.kind)) {
+        if (!compact && ["packing", "quality"].includes(m.kind) &&
+            !placeOperation(operations, "WarehouseWorker", g, -m.width * .19, 0, -m.depth / 2 - .37, Math.PI)) {
           const person = new T.Group();
           person.position.set(-m.width * 0.22, 0, m.depth * 0.42);
           g.add(person);
@@ -662,9 +682,11 @@ export function buildDesignWorld({
         }
       } else if (["staging", "returns", "pallet-buffer"].includes(m.kind)) {
         box(g, 0, 0.01, 0, m.width, 0.015, m.depth, color);
-        const detailedPallet = modeled?.equipment.get("TimberPallet")?.clone();
-        if (detailedPallet) g.add(detailedPallet);
-        else box(g, 0, 0.12, 0, 1.1, 0.2, 1.2, pallet);
+        if (m.kind !== "returns" || !placeOperation(operations, "ReturnsCage", g)) {
+          const detailedPallet = modeled?.equipment.get("TimberPallet")?.clone();
+          if (detailedPallet) g.add(detailedPallet);
+          else box(g, 0, 0.12, 0, 1.1, 0.2, 1.2, pallet);
+        }
         if (
           designPreview ||
           (loc && stock.has(loc.id))
@@ -739,6 +761,7 @@ export function buildDesignWorld({
     roofs.forEach((g, i) => (g.visible = index < 0 || i === index));
     walls.forEach((g, i) => (g.visible = index < 0 || i === index));
     ground.visible = index <= 0;
+    yard.visible = index <= 0;
     binMeshes.forEach(
       (_, mesh) => (mesh.visible = index < 0 || mesh.userData.floorId === id),
     );

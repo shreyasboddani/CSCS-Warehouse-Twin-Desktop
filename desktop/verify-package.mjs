@@ -10,7 +10,7 @@ assert.equal(metadata.version, version);
 assert.equal(metadata.warehouseSignedUpdates === true, channel === "signed");
 
 for (const file of [
-  "models/warehouse-details.glb", "desktop/warehouse-cinematic.jpg", "index.html",
+  "models/warehouse-details.glb", "models/warehouse-operations.glb", "desktop/warehouse-cinematic.jpg", "index.html",
   "materials/concrete-color.webp", "materials/concrete-normal.webp",
   "materials/concrete-roughness.webp", "materials/warehouse-light.hdr",
   ...["cladding", "wall-concrete"].flatMap((name) =>

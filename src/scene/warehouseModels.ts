@@ -3,10 +3,15 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const modelNames = ["ElectricForklift", "RackUpright", "RackBeam", "RackDeck", "RackGuard", "TimberPallet", "HighBayLight", "SuspensionCable"] as const;
 type ModelName = typeof modelNames[number];
+const operationsNames = ["DockTruck", "WarehouseWorker", "PackingBench", "QualityBench", "ScanBench",
+  "RollerConveyor", "ParcelBelt", "SortConveyor", "MobileRobot", "PalletTug",
+  "RobotArmBase", "RobotArmLinkage", "ReturnsCage", "YardTree", "YardTreeSimple"] as const;
+type OperationsName = typeof operationsNames[number];
 export type SurfaceMaps = { map: T.Texture; normalMap: T.Texture; roughnessMap: T.Texture };
 export type WarehouseModels = {
   carton: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   equipment: Map<ModelName, T.Object3D>;
+  operations: Map<OperationsName, T.Object3D>;
   concrete: SurfaceMaps | null;
   shell: { cladding: SurfaceMaps | null; concrete: SurfaceMaps | null };
   environment: T.Texture | null;
@@ -33,11 +38,24 @@ export function loadWarehouseModels() {
   const reflections = import("three/addons/loaders/HDRLoader.js")
     .then(({ HDRLoader }) => new HDRLoader().loadAsync("/materials/warehouse-light.hdr"))
     .catch(() => null);
+  const operations = import("three/addons/loaders/GLTFLoader.js")
+    .then(({ GLTFLoader }) => new GLTFLoader().loadAsync("/models/warehouse-operations.glb"))
+    .then(({ scene }) => {
+      const models = new Map<OperationsName, T.Object3D>();
+      for (const name of operationsNames) {
+        const model = scene.getObjectByName(name);
+        if (model) models.set(name, model);
+      }
+      return models;
+    }).catch((error) => {
+      console.warn("Using fallback operations assets", error);
+      return new Map<OperationsName, T.Object3D>();
+    });
   loaded = Promise.all([
     import("three/addons/loaders/GLTFLoader.js")
       .then(({ GLTFLoader }) => new GLTFLoader().loadAsync("/models/warehouse-details.glb")),
-    concrete, shell, reflections,
-  ]).then(([{ scene }, concrete, shell, environment]) => {
+    concrete, shell, reflections, operations,
+  ]).then(([{ scene }, concrete, shell, environment, operations]) => {
     const carton = scene.getObjectByName("StorageCarton");
     if (!(carton instanceof T.Mesh) || !(carton.material instanceof T.MeshStandardMaterial)) return null;
     const equipment = new Map<ModelName, T.Object3D>();
@@ -45,7 +63,7 @@ export function loadWarehouseModels() {
       const model = scene.getObjectByName(name);
       if (model) equipment.set(name, model);
     }
-    return { carton, equipment, concrete, shell, environment };
+    return { carton, equipment, operations, concrete, shell, environment };
   }).catch((error) => {
     console.warn("Using fallback warehouse assets", error);
     return null;
@@ -76,10 +94,42 @@ export function applyStudioConcrete(material: T.MeshPhysicalMaterial, texture: S
   material.color.set(finish === "slate" ? "#8f9aa3" : "#e1e1db");
 }
 
-export function renderModels(assets: WarehouseModels, resources: Resources, finish?: string) {
+const bakedModels = new WeakMap<T.Object3D, Map<T.Material, T.BufferGeometry[]>>();
+
+function bakeModel(source: T.Object3D) {
+  const cached = bakedModels.get(source);
+  if (cached) return cached;
+  source.updateWorldMatrix(true, true);
+  const inverseRoot = source.matrixWorld.clone().invert();
+  const matrix = new T.Matrix4();
+  const parts = new Map<T.Material, T.BufferGeometry[]>();
+  source.traverse((part) => {
+    if (!(part instanceof T.Mesh) || Array.isArray(part.material)) return;
+    const geometry = part.geometry.clone();
+    if (!geometry.index) geometry.setIndex(Array.from({ length: geometry.attributes.position.count }, (_, i) => i));
+    geometry.applyMatrix4(matrix.multiplyMatrices(inverseRoot, part.matrixWorld));
+    const group = parts.get(part.material);
+    if (group) group.push(geometry);
+    else parts.set(part.material, [geometry]);
+  });
+  for (const [material, geometries] of parts) {
+    const merged = mergeGeometries(geometries);
+    if (!merged) continue;
+    geometries.forEach((geometry) => geometry.dispose());
+    parts.set(material, [merged]);
+  }
+  bakedModels.set(source, parts);
+  return parts;
+}
+
+export function renderModels(assets: WarehouseModels, resources: Resources, finish?: string, efficient = false) {
   const textureClones = new Map<T.Texture, T.Texture>();
+  const materials = new Map<T.Material, T.Material>();
   const cloneMaterial = (source: T.Material) => {
+    const cached = materials.get(source);
+    if (cached) return cached;
     const material = source.clone();
+    materials.set(source, material);
     resources.materials.add(material);
     if (material instanceof T.MeshStandardMaterial) {
       for (const key of ["map", "normalMap", "roughnessMap"] as const) {
@@ -104,36 +154,41 @@ export function renderModels(assets: WarehouseModels, resources: Resources, fini
   const cartonMaterial = cloneMaterial(assets.carton.material);
   resources.geometries.add(cartonGeometry);
 
-  // Bake the authored transforms once per world, then reuse each material batch at every rack.
-  const equipment = new Map<ModelName, T.Group>();
-  for (const [name, source] of assets.equipment) {
+  function buildModel(name: string, source: T.Object3D) {
     const model = new T.Group();
     model.name = name;
-    source.updateWorldMatrix(true, true);
-    const inverseRoot = source.matrixWorld.clone().invert();
-    const parts = new Map<T.Material, T.BufferGeometry[]>();
-    source.traverse((part) => {
-      if (!(part instanceof T.Mesh) || Array.isArray(part.material)) return;
-      const geometry = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
-      geometry.applyMatrix4(inverseRoot.clone().multiply(part.matrixWorld));
-      const group = parts.get(part.material);
-      if (group) group.push(geometry);
-      else parts.set(part.material, [geometry]);
-    });
-    for (const [sourceMaterial, geometries] of parts) {
+    for (const [sourceMaterial, geometries] of bakeModel(source)) {
       const material = cloneMaterial(sourceMaterial);
-      const merged = mergeGeometries(geometries);
-      if (merged) geometries.forEach((geometry) => geometry.dispose());
-      for (const geometry of merged ? [merged] : geometries) {
-        resources.geometries.add(geometry);
+      for (const geometry of geometries) {
         const mesh = new T.Mesh(geometry, material);
-        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.name = name + " · " + material.name;
+        mesh.castShadow = !efficient;
+        mesh.receiveShadow = true;
         model.add(mesh);
       }
     }
-    equipment.set(name, model);
+    return model;
   }
-  return { cartonGeometry, cartonMaterial, equipment, forklift: equipment.get("ElectricForklift") };
+  const equipment = new Map<ModelName, T.Group>();
+  for (const [name, source] of assets.equipment) {
+    if (!efficient || name === "ElectricForklift" || name === "TimberPallet") equipment.set(name, buildModel(name, source));
+  }
+  const operations = new Map<OperationsName, T.Group>();
+  for (const [name, source] of assets.operations) {
+    if (!efficient || name !== "YardTree") operations.set(name, buildModel(name, source));
+  }
+  return { cartonGeometry, cartonMaterial, equipment, operations, forklift: equipment.get("ElectricForklift") };
+}
+
+export function placeOperation(models: Map<OperationsName, T.Group> | undefined, name: OperationsName,
+  parent: T.Object3D, x = 0, y = 0, z = 0, rotation = 0, size?: [number, number, number]) {
+  const object = models?.get(name)?.clone();
+  if (!object) return false;
+  object.position.set(x, y, z);
+  object.rotation.y = rotation;
+  if (size) object.scale.set(...size);
+  parent.add(object);
+  return true;
 }
 
 export function addRackModels(equipment: Map<ModelName, T.Group>, parent: T.Group, rack: {

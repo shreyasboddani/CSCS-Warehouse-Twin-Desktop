@@ -1,5 +1,6 @@
 import { buildingFinishes } from "./buildingFinishes";
-import { addRackModels, applyStudioConcrete, hangAisleFixtures, renderModels } from "./warehouseModels";
+import { addRackModels, applyStudioConcrete, hangAisleFixtures, placeOperation, renderModels } from "./warehouseModels";
+import { addYard } from "./yardEnvironment";
 import type { WarehouseModels } from "./warehouseModels";
 import { addStorageStock, indexSceneStock } from "./storageStock";
 import type { ItemMasterEntry } from "../domain/itemMaster";
@@ -25,6 +26,7 @@ type Options = {
   models?: WarehouseModels;
   designPreview: boolean;
   compact: boolean;
+  efficientAssets?: boolean;
   layoutOverride?: Layout;
 };
 export function buildWarehouseWorld({
@@ -34,6 +36,7 @@ export function buildWarehouseWorld({
   models,
   designPreview,
   compact,
+  efficientAssets = compact,
   layoutOverride,
 }: Options): Omit<
   ReturnType<typeof buildDesignWorld>,
@@ -52,10 +55,11 @@ export function buildWarehouseWorld({
           models,
           designPreview,
           compact,
+          efficientAssets,
         }),
         layout: generateLayout(c),
       };
-    return buildDesignWorld({ config: c, records, itemMaster, models, designPreview, compact });
+    return buildDesignWorld({ config: c, records, itemMaster, models, designPreview, compact, efficientAssets });
   }
   const layout = layoutOverride || generateLayout(c),
     root = new T.Group(),
@@ -135,7 +139,6 @@ export function buildWarehouseWorld({
     teal: material("#1a9b99", 0.35, 0.1),
     wood: material("#bba27d", 0.88),
     yellow: material("#e9c361", 0.57),
-    road: material("#536474", 0.95),
     carton: material("#ffffff", 0.92),
     empty: material("#bacbd8", 0.8),
     screen: material("#284864", 0.22, 0.2),
@@ -145,8 +148,9 @@ export function buildWarehouseWorld({
   };
   materials.add(m.floor);
   const resources = { geometries, materials, textures };
-  const architecture = buildingFinishes(resources, models?.shell);
-  const modeled = models && renderModels(models, resources, c.rackFinish);
+  const architecture = buildingFinishes(resources, efficientAssets ? undefined : models?.shell);
+  const modeled = models && renderModels(models, resources, c.rackFinish, efficientAssets);
+  const operations = modeled?.operations;
   const assets = industrialAssets(resources, !compact, modeled?.forklift);
   const finishes = industrialSurfaces(resources, [c.width / 6, c.depth / 6]);
   m.floor.map = finishes.concrete;
@@ -154,14 +158,10 @@ export function buildWarehouseWorld({
   m.floor.bumpScale = 0.012;
   m.floor.roughnessMap = finishes.concreteDetail;
   m.floor.color.set(c.floorFinish === "slate" ? "#929caa" : "#ffffff");
-  if (models?.concrete) applyStudioConcrete(m.floor, models.concrete, resources, [c.width / 2.1, c.depth / 2.1], c.floorFinish);
+  if (!efficientAssets && models?.concrete) applyStudioConcrete(m.floor, models.concrete, resources, [c.width / 2.1, c.depth / 2.1], c.floorFinish);
   m.wood.map = finishes.wood;
   m.wood.color.set("#ffffff");
   m.steel.roughnessMap = finishes.metal;
-  m.road.map = finishes.asphalt;
-  m.road.color.set("#ffffff");
-  m.road.bumpMap = finishes.asphalt;
-  m.road.bumpScale = 0.015;
   m.white.roughness = 0.38;
   m.carton.map = cardboardMap;
   // Empty slots are selection targets, never phantom inventory boxes.
@@ -301,55 +301,10 @@ export function buildWarehouseWorld({
     { x: -c.width / 2, z: front }, { x: c.width / 2, z: front },
     { x: c.width / 2, z: back }, { x: -c.width / 2, z: back },
   ], 0);
-  const yardDepth = c.yardDepth ?? 12;
-  box(
-    root,
-    0,
-    -0.86,
-    0,
-    c.width + yardDepth * 2 + 6,
-    0.13,
-    c.depth + yardDepth * 2 + 6,
-    m.white,
-    true,
-  );
-  box(
-    root,
-    0,
-    -0.65,
-    front - yardDepth / 2,
-    c.width + 10,
-    0.12,
-    yardDepth,
-    m.road,
-  );
-  if (c.template === "through")
-    box(
-      root,
-      0,
-      -0.65,
-      back + yardDepth / 2,
-      c.width + 10,
-      0.12,
-      yardDepth,
-      m.road,
-    );
-  if (c.template === "l-flow")
-    box(
-      root,
-      c.width / 2 + yardDepth / 2,
-      -0.65,
-      0,
-      yardDepth,
-      0.12,
-      c.depth + 10,
-      m.road,
-    );
-  for (let x = -c.width / 2; x < c.width / 2; x += 2.4) {
-    box(root, x, -0.57, front - yardDepth + 2, 0.95, 0.012, 0.07, m.white);
-    if (c.template === "through")
-      box(root, x, -0.57, back + yardDepth - 2, 0.95, 0.012, 0.07, m.white);
-  }
+  const yard = addYard(root, resources, {
+    width: c.width, depth: c.depth, yard: c.yardDepth ?? 12, elevation: -.60, simple: efficientAssets,
+    tree: operations?.get("YardTree"), simpleTree: operations?.get("YardTreeSimple"),
+  });
   // Architectural perimeter walls with continuous clerestory glazing.
   architecture.wall(root, { x: -c.width / 2, z: 0, bottom: 0, height: wallHeight, span: c.depth, rotation: -Math.PI / 2 });
   if (c.template !== "l-flow") architecture.wall(interiorShell, {
@@ -737,6 +692,7 @@ export function buildWarehouseWorld({
   // Scanning and packing stations have functional surfaces, conveyors, tools, and guards.
   const operators: { arm: T.Group; phase: number }[] = [];
   function person(parent: T.Object3D, x: number, z: number, rotation: number) {
+    if (placeOperation(operations, "WarehouseWorker", parent, x, 0, z, rotation)) return;
     const p = new T.Group();
     p.userData.animated = true;
     p.position.set(x, 0, z);
@@ -813,16 +769,23 @@ export function buildWarehouseWorld({
       const bench = new T.Group();
       bench.position.set(l.x, 0, l.z);
       root.add(bench);
-      box(bench, 0, 0.94, 0, 1.25, 0.12, 0.85, m.steel, true);
-      for (const x of [-0.5, 0.5])
-        box(bench, x, 0.45, 0, 0.08, 0.9, 0.65, m.navy);
-      box(bench, 0.35, 1.2, 0.2, 0.4, 0.32, 0.08, m.screen, true);
-      box(bench, -0.25, 1.05, 0, 0.45, 0.08, 0.45, m.dark);
+      if (!placeOperation(operations, "QualityBench", bench, 0, 0, 0, 0, [.65, .98, .9])) {
+        box(bench, 0, 0.94, 0, 1.25, 0.12, 0.85, m.steel, true);
+        for (const x of [-0.5, 0.5])
+          box(bench, x, 0.45, 0, 0.08, 0.9, 0.65, m.navy);
+        box(bench, 0.35, 1.2, 0.2, 0.4, 0.32, 0.08, m.screen, true);
+        box(bench, -0.25, 1.05, 0, 0.45, 0.08, 0.45, m.dark);
+      }
       if (exists) box(bench, -0.25, 1.25, 0, 0.36, 0.32, 0.34, m.carton);
       bind(bench, l.id);
     } else if (l.id.startsWith("RET-")) {
-      box(root, l.x, 0.3, l.z, 1.2, 0.55, 1, m.teal, true);
-      if (exists) box(root, l.x, 0.72, l.z, 0.8, 0.4, 0.7, m.carton);
+      const cage = new T.Group();
+      cage.position.set(l.x, 0, l.z);
+      root.add(cage);
+      const modeledCage = placeOperation(operations, "ReturnsCage", cage);
+      if (!modeledCage) box(cage, 0, .30, 0, 1.2, .55, 1, m.teal, true);
+      if (exists) box(cage, 0, modeledCage ? .41 : .72, 0, .8, .4, .7, m.carton);
+      bind(cage, l.id);
     } else if (exists) pallet(root, l.x, l.z);
     const marker = box(root, l.x, 0.025, l.z, 1.65, 0.03, 1.75, m.empty);
     bind(marker, l.id);
@@ -831,39 +794,45 @@ export function buildWarehouseWorld({
   const scanner = new T.Group();
   scanner.position.set(fixtures.scanner.x, 0, fixtures.scanner.z);
   root.add(scanner);
-  box(scanner, 0, 0.8, 0, 0.8, 0.09, 0.5, m.steel);
-  box(scanner, 0, 0.4, 0, 0.12, 0.8, 0.12, m.navy);
-  box(scanner, 0, 1.08, 0.16, 0.48, 0.32, 0.07, m.screen, true);
-  plaque(scanner, "SCAN", 0, 1.09, 0.119, 0.38, 0.2, "#337a91", [
-    0,
-    Math.PI,
-    0,
-  ]);
-  if (!compact) person(root, scanner.position.x, scanner.position.z + 0.65, 0);
+  if (!placeOperation(operations, "ScanBench", scanner, 0, 0, 0, Math.PI, [.55, 1, .8])) {
+    box(scanner, 0, 0.8, 0, 0.8, 0.09, 0.5, m.steel);
+    box(scanner, 0, 0.4, 0, 0.12, 0.8, 0.12, m.navy);
+    box(scanner, 0, 1.08, 0.16, 0.48, 0.32, 0.07, m.screen, true);
+    plaque(scanner, "SCAN", 0, 1.09, 0.119, 0.38, 0.2, "#337a91", [
+      0,
+      Math.PI,
+      0,
+    ]);
+  }
+  if (!compact) person(root, scanner.position.x, scanner.position.z + .86, 0);
   for (const l of layout.locations.filter((l) => l.zone === "packing")) {
     const station = new T.Group();
     station.position.set(l.x, 0, l.z);
     if (c.template === "l-flow") station.rotation.y = Math.PI / 2;
     root.add(station);
-    box(station, 0, 0.96, 0, 2.1, 0.13, 0.95, m.white, true);
-    for (const dx of [-0.88, 0.88])
-      for (const dz of [-0.35, 0.35])
-        box(station, dx, 0.48, dz, 0.07, 0.96, 0.07, m.navy);
-    box(station, 0.65, 1.28, 0.28, 0.48, 0.34, 0.08, m.screen, true);
-    box(station, 0.65, 1.06, 0.28, 0.09, 0.23, 0.09, m.steel);
-    box(station, -0.65, 1.13, 0.22, 0.35, 0.24, 0.4, m.white, true);
-    box(station, -0.65, 1.2, 0.0, 0.22, 0.07, 0.08, m.dark);
+    if (!placeOperation(operations, "PackingBench", station)) {
+      box(station, 0, 0.96, 0, 2.1, 0.13, 0.95, m.white, true);
+      for (const dx of [-0.88, 0.88])
+        for (const dz of [-0.35, 0.35])
+          box(station, dx, 0.48, dz, 0.07, 0.96, 0.07, m.navy);
+      box(station, 0.65, 1.28, 0.28, 0.48, 0.34, 0.08, m.screen, true);
+      box(station, 0.65, 1.06, 0.28, 0.09, 0.23, 0.09, m.steel);
+      box(station, -0.65, 1.13, 0.22, 0.35, 0.24, 0.4, m.white, true);
+      box(station, -0.65, 1.2, 0.0, 0.22, 0.07, 0.08, m.dark);
+      box(station, 0.62, 1.04, -0.22, 0.4, 0.03, 0.25, m.dark, true);
+    }
     if (occupied.has(l.id) || designPreview)
       box(station, 0, 1.26, -0.12, 0.65, 0.48, 0.55, m.carton);
-    box(station, 0.62, 1.04, -0.22, 0.4, 0.03, 0.25, m.dark, true);
     // Independent roller conveyor returns packed units to dispatch; it is not a fake animated shipment.
-    box(station, 0, 0.64, 1.05, 1.65, 0.12, 0.6, m.navy);
-    for (let x = -0.7; x <= 0.7; x += 0.14) {
-      const roller = cylinder(station, x, 0.73, 1.05, 0.05, 0.58, m.steel);
-      roller.rotation.x = Math.PI / 2;
+    if (!placeOperation(operations, "RollerConveyor", station, 0, 0, 1.05, Math.PI / 2, [.74, 1, 1])) {
+      box(station, 0, 0.64, 1.05, 1.65, 0.12, 0.6, m.navy);
+      for (let x = -0.7; x <= 0.7; x += 0.14) {
+        const roller = cylinder(station, x, 0.73, 1.05, 0.05, 0.58, m.steel);
+        roller.rotation.x = Math.PI / 2;
+      }
+      for (const dx of [-0.65, 0.65])
+        box(station, dx, 0.33, 1.05, 0.07, 0.65, 0.08, m.navy);
     }
-    for (const dx of [-0.65, 0.65])
-      box(station, dx, 0.33, 1.05, 0.07, 0.65, 0.08, m.navy);
     plaque(station, l.code, 0, 1.75, 0.38, 1.25, 0.35, "#6e839a", [
       0,
       Math.PI,
@@ -878,9 +847,10 @@ export function buildWarehouseWorld({
         c.template === "l-flow" ? Math.PI * 1.5 : Math.PI,
       );
   }
-  function truck(parent: T.Object3D) {
-    assets.truck(parent);
-  }
+  const dockedTrucks = new Set(records.filter((record) =>
+    record.kind === "Truck" && ["At dock", "On hold"].includes(record.status)).map((record) => record.locationId));
+  const dockHandling = new Set(records.filter((record) =>
+    record.kind === "Handling unit" && record.status !== "Dispatched").map((record) => record.locationId));
   for (const l of layout.locations.filter(
     (l) => l.zone === "inbound" || l.zone === "outbound",
   )) {
@@ -894,13 +864,7 @@ export function buildWarehouseWorld({
       box(dock, x, 0.55, -0.2, 0.23, 0.8, 0.3, m.dark, true);
     }
     box(dock, 0, 3.5, 0, 3, 0.23, 0.34, m.navy);
-    const hasTruck =
-      records.some(
-        (r) =>
-          r.kind === "Truck" &&
-          r.locationId === l.id &&
-          (r.status === "At dock" || r.status === "On hold"),
-      ) || designPreview;
+    const hasTruck = dockedTrucks.has(l.id) || designPreview;
     const shutterBottom = hasTruck ? 2.9 : 0;
     box(
       dock,
@@ -934,12 +898,7 @@ export function buildWarehouseWorld({
     const zoneMaterial = material(l.zone === "inbound" ? "#3883c6" : "#289492");
     box(dock, 1.49, 2.5, -0.16, 0.1, 0.25, 0.1, zoneMaterial, true);
     bind(dock, l.id);
-    const staged = records.some(
-      (r) =>
-        r.kind === "Handling unit" &&
-        r.status !== "Dispatched" &&
-        r.locationId === l.id,
-    );
+    const staged = dockHandling.has(l.id);
     if (staged) {
       pallet(dock, 0, 2.1);
       bind(dock, l.id);
@@ -948,7 +907,7 @@ export function buildWarehouseWorld({
       const vehicle = new T.Group();
       vehicle.position.set(0, -0.6, 0);
       dock.add(vehicle);
-      truck(vehicle);
+      if (!placeOperation(operations, "DockTruck", vehicle)) assets.truck(vehicle);
       bind(vehicle, l.id);
     }
   }
@@ -970,7 +929,7 @@ export function buildWarehouseWorld({
   highlight.name = "Selection highlight";
   highlight.castShadow = false;
   // Spatially grouped instancing retains detailed parts with one shared vertex buffer.
-  instanceStatic(root, new Set([ground, highlight]), [ceiling, interiorShell]);
+  instanceStatic(root, new Set([ground, highlight]), [ceiling, interiorShell, yard]);
   const originalShellMaterials = new Map<T.Mesh, T.Material | T.Material[]>(),
     ghosts = new Map<T.Material, T.Material>();
   interiorShell.traverse((object) => {

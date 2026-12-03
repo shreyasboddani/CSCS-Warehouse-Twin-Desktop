@@ -12,6 +12,7 @@ import { Landing } from "./app/Landing";
 import { Brand, Icon } from "./app/ui";
 import {
   lazy,
+  memo,
   Suspense,
   useEffect,
   useMemo,
@@ -73,7 +74,7 @@ const isDesktop = /\bElectron\//.test(navigator.userAgent);
 const Scene = lazy(() => import("./scene/WarehouseScene"));
 const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Something went wrong.";
-function SceneView(props: React.ComponentProps<typeof Scene>) {
+const SceneView = memo(function SceneView(props: React.ComponentProps<typeof Scene>) {
   if (props.compact)
     return <FloorPlan config={props.config} records={props.records} />;
   return (
@@ -83,7 +84,7 @@ function SceneView(props: React.ComponentProps<typeof Scene>) {
       <Scene {...props} />
     </Suspense>
   );
-}
+});
 function Notice({ children }: { children: React.ReactNode }) {
   return (
     <div className="notice" role="alert">
@@ -543,6 +544,12 @@ function Builder() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [existing, setExisting] = useState<Warehouse | null>(null);
+  const [metadata, setMetadata] = useState({ name: defaultConfig.name, site: defaultConfig.site });
+  const warehouseConfig = { ...config, ...metadata };
+  function restoreConfig(next: WarehouseConfig) {
+    setConfig(next);
+    setMetadata({ name: next.name, site: next.site });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -552,7 +559,7 @@ function Builder() {
           const r = await api<{ warehouse: Warehouse }>("/warehouses/" + id);
           if (cancelled) return;
           setExisting(r.warehouse);
-          if (!draftQuery) setConfig(r.warehouse.config);
+          if (!draftQuery) restoreConfig(r.warehouse.config);
         }
         if (draftQuery && draftRef.current?.id !== draftQuery) {
           const r = await api<{ draft: DesignDraft }>("/drafts/" + draftQuery);
@@ -560,7 +567,7 @@ function Builder() {
           if ((r.draft.warehouseId || undefined) !== id)
             throw new Error("This draft belongs to another warehouse.");
           draftRef.current = r.draft;
-          setConfig(r.draft.config);
+          restoreConfig(r.draft.config);
           setDraftContext(r.draft.context);
           setDesignOpen(r.draft.context.mode === "studio");
           setDraftStatus("Draft restored");
@@ -614,6 +621,10 @@ function Builder() {
     [id, setDraftParams],
   );
   const layout = useMemo(() => generateLayout(config, "structure"), [config]);
+  const selectPreviewLocation = useCallback((id: string) => {
+    const zone = layout.locations.find((location) => location.id === id)?.zone;
+    if (zone) setStep(zone === "storage" ? 1 : zone === "packing" || zone === "outbound" ? 2 : 0);
+  }, [layout]);
   const changeConfig = (next: WarehouseConfig) => {
     setUndoConfig(config);
     setConfig(next);
@@ -627,7 +638,7 @@ function Builder() {
       const result = await api<{ warehouse: Warehouse }>(
         "/warehouses" + (id ? "/" + id : ""),
         id ? "PUT" : "POST",
-        { config, version: existing?.version },
+        { config: warehouseConfig, version: existing?.version },
       );
       await draftQueue.current.catch(() => undefined);
       if (draftRef.current) {
@@ -689,18 +700,18 @@ function Builder() {
   if (designOpen)
     return (
       <DesignEditor
-        config={config}
+        config={warehouseConfig}
         records={existing?.records || []}
         itemMaster={existing?.itemMaster}
         draftStatus={draftStatus}
         draftContext={draftContext}
         onSaveDraft={saveDraft}
         onClose={(next) => {
-          if (next) setConfig(next);
+          if (next) restoreConfig(next);
           setDesignOpen(false);
         }}
         onApply={(next) => {
-          setConfig(next);
+          restoreConfig(next);
           setDesignOpen(false);
           setStep(3);
         }}
@@ -715,7 +726,7 @@ function Builder() {
         <div className="builder-title">
           <div>
             <span className="eyebrow">CUSTOM WAREHOUSE DESIGN</span>
-            <h1>{config.name}</h1>
+            <h1>{metadata.name}</h1>
             <p>
               {config.design.floors.length} floors ·{" "}
               {layout.capacity.toLocaleString()} storage bins ·{" "}
@@ -733,7 +744,7 @@ function Builder() {
           <button
             className="button secondary small"
             onClick={() => {
-              void saveDraft(config, { mode: "studio" }).catch(() => undefined);
+              void saveDraft(warehouseConfig, { mode: "studio" }).catch(() => undefined);
             }}
           >
             Save draft
@@ -745,7 +756,7 @@ function Builder() {
         <div className="design-review-scene">
           <SceneView
             config={config}
-            records={existing?.records || []}
+            records={existing?.records}
             itemMaster={existing?.itemMaster}
             designPreview
             mode={builderMode}
@@ -788,7 +799,7 @@ function Builder() {
           <button
             className="button secondary small"
             onClick={() => {
-              void saveDraft(config).catch(() => undefined);
+              void saveDraft(warehouseConfig).catch(() => undefined);
             }}
           >
             Save draft
@@ -854,8 +865,8 @@ function Builder() {
               <label>
                 Warehouse name
                 <input
-                  value={config.name}
-                  onChange={(e) => update("name", e.target.value)}
+                  value={metadata.name}
+                  onChange={(e) => setMetadata({ ...metadata, name: e.target.value })}
                   maxLength={80}
                   placeholder="e.g. East Distribution Center"
                 />
@@ -863,8 +874,8 @@ function Builder() {
               <label>
                 Site / address
                 <input
-                  value={config.site}
-                  onChange={(e) => update("site", e.target.value)}
+                  value={metadata.site}
+                  onChange={(e) => setMetadata({ ...metadata, site: e.target.value })}
                   maxLength={120}
                   placeholder="e.g. Atlanta, GA"
                 />
@@ -914,7 +925,7 @@ function Builder() {
                   }
                 }}
               >
-                Undo last change
+                Undo layout change
               </button>
             </div>
           )}
@@ -1019,7 +1030,7 @@ function Builder() {
             <dl className="review-list">
               <div>
                 <dt>Warehouse</dt>
-                <dd>{config.name || "Name required"}</dd>
+                <dd>{metadata.name || "Name required"}</dd>
               </div>
               <div>
                 <dt>Flow</dt>
@@ -1083,7 +1094,7 @@ function Builder() {
                 disabled={
                   busy ||
                   !!layout.errors.length ||
-                  config.name.trim().length < 2 ||
+                  metadata.name.trim().length < 2 ||
                   (!!id && !existing)
                 }
                 onClick={save}
@@ -1133,17 +1144,7 @@ function Builder() {
             designPreview
             mode={builderMode}
             onModeChange={setBuilderMode}
-            onSelect={(id) => {
-              const loc = layout.locations.find((l) => l.id === id);
-              if (loc)
-                setStep(
-                  loc.zone === "storage"
-                    ? 1
-                    : loc.zone === "packing" || loc.zone === "outbound"
-                      ? 2
-                      : 0,
-                );
-            }}
+            onSelect={selectPreviewLocation}
             focus={
               step === 0
                 ? undefined
@@ -2387,7 +2388,10 @@ function Twin({ preview = false }: { preview?: boolean }) {
             {exporting ? "Preparing model…" : "Export 3D model for Blender (.glb) ↓"}
           </button>
           <a className="text-button model-credit" href="/models/warehouse-details.glb" download="warehouse-studio-models.glb">
-            Download Blender model kit (.glb) ↓
+            Download rack and fixture models (.glb) ↓
+          </a>
+          <a className="text-button model-credit" href="/models/warehouse-operations.glb" download="warehouse-operations.glb">
+            Download operations and grounds models (.glb) ↓
           </a>
           <span>
             {tab === "locations"

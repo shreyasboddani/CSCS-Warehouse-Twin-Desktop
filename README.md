@@ -31,6 +31,8 @@ Add the following repository Actions secrets using the publisher's signing crede
 
 Warehouse surfaces use 4K concrete color and normal maps, layered cladding with a separate precast base, clipped slab joints, and an HDR warehouse environment. Studio detail adds welded-wire decking, powder-coat texture and embossed carton fibers. Set Graphics to **Performance** for large scenes. The bundled model library can be downloaded from the workspace export controls and opened in Blender. See [asset credits](public/materials/ATTRIBUTION.md).
 
+In **Overview → Complete building**, explore the paved truck court, perimeter road, staff parking, lighting and tree belt. The operations kit models docked trucks, staff, packing and inspection benches, rollers, belts, diverters, returns cages and warehouse robots. Graphics **Performance** keeps the operations equipment and uses simpler trees and building detail, smaller render targets, and fewer render passes.
+
 ## Import inventory and Item Master
 
 1. Open **Connections → CSCS data**, choose a warehouse, and select **Map location IDs**. A mapped code resolves to its aisle, rack face, bay, level and bin.

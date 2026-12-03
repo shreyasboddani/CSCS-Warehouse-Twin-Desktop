@@ -18,6 +18,8 @@ declare global {
   }
 }
 const emptyRecords: OperationalRecord[] = [];
+type Graphics = "auto" | "studio" | "efficient";
+let desktopGraphics: Graphics | undefined;
 type Props = {
   automation?: AutomationState;
   config: WarehouseConfig;
@@ -26,7 +28,7 @@ type Props = {
   selected?: string;
   focus?: string;
   initialFloorId?: string;
-  initialQuality?: "auto" | "studio" | "efficient";
+  initialQuality?: Graphics;
   mode?: ViewMode;
   onSelect?: (id: string) => void;
   compact?: boolean;
@@ -57,14 +59,19 @@ export default function WarehouseScene({
     [hover, setHover] = useState("");
   const [rendering, setRendering] = useState(false);
   const [renderMessage, setRenderMessage] = useState("");
-  const [models, setModels] = useState<WarehouseModels | null>();
+  const [models, setModels] = useState<WarehouseModels | null | undefined>(compact ? null : undefined);
   useEffect(() => {
+    if (compact) return;
     let mounted = true;
     void loadWarehouseModels().then((value) => { if (mounted) setModels(value); });
     return () => { mounted = false; };
-  }, []);
+  }, [compact]);
   const [attempt, setAttempt] = useState(0);
-  const [quality, setQuality] = useState<"auto" | "studio" | "efficient">(initialQuality);
+  const [quality, setQuality] = useState<Graphics>(() => desktopGraphics ?? initialQuality);
+  function selectGraphics(value: Graphics) {
+    setQuality(value);
+    if (window.warehouseDesktop) desktopGraphics = value;
+  }
   const [exterior, setExterior] = useState(false);
   const [floorId, setFloorId] = useState(initialFloorId || "");
   useEffect(() => {
@@ -170,7 +177,7 @@ export default function WarehouseScene({
           <div className="scene-quality-control">
             <label>
               Graphics
-              <select value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)}>
+              <select value={quality} onChange={(e) => selectGraphics(e.target.value as Graphics)}>
                 <option value="auto">Automatic</option>
                 <option value="studio">Studio detail</option>
                 <option value="efficient">Performance</option>

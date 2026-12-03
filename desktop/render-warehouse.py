@@ -62,7 +62,10 @@ def main():
     mesh_objects = [obj for obj in scene.objects if obj.type == "MESH"]
     if not mesh_objects:
         raise ValueError("The GLB contains no warehouse meshes.")
-    bounds = [obj.matrix_world @ Vector(point) for obj in mesh_objects for point in obj.bound_box]
+    grounds = bpy.data.objects.get("Warehouse grounds")
+    outside = set(grounds.children_recursive) if grounds else set()
+    facility = [obj for obj in mesh_objects if obj not in outside]
+    bounds = [obj.matrix_world @ Vector(point) for obj in facility or mesh_objects for point in obj.bound_box]
     low = Vector([min(p[axis] for p in bounds) for axis in range(3)])
     high = Vector([max(p[axis] for p in bounds) for axis in range(3)])
     center = (low + high) / 2
@@ -91,6 +94,7 @@ def main():
         camera_data.lens, camera_data.clip_end = 47, extent * 10
         aim(camera, target)
         aspect, aisle = 16 / 9, False
+    exterior = view == "exterior" or bool(camera.get("exterior", False))
     scene.camera = camera
 
     scene.world = bpy.data.worlds.new("Studio ambient")
@@ -100,6 +104,15 @@ def main():
     world.inputs["Strength"].default_value = .21 if aisle else .42
     if aisle:
         light_aisle(scene, camera)
+    elif exterior:
+        sky = scene.world.node_tree.nodes.new("ShaderNodeTexSky")
+        sky.sky_type = "NISHITA"
+        sky.sun_elevation = math.radians(35)
+        sky.sun_rotation = math.radians(126)
+        sky.sun_size = math.radians(1.15)
+        sky.air_density, sky.dust_density = 1.05, .63
+        scene.world.node_tree.links.new(sky.outputs["Color"], world.inputs["Color"])
+        world.inputs["Strength"].default_value = .25
     else:
         light(scene.collection, "Warm key", target + Vector((-extent * .38, -extent * .17, extent * .66)),
               target, extent * extent * 58, (1, .86, .72), extent * .46)
